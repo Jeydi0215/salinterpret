@@ -1,24 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { signInWithEmailAndPassword } from 'firebase/auth';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
 import { firebaseAuth } from '../utils/firebase-config';
 import { useNavigate } from 'react-router-dom';
-import { getFirestore, doc, getDoc } from 'firebase/firestore';
+import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import logo from '../assets/logo.png';
 import lopit from '../assets/lopit.png';
 
 const db = getFirestore();
 
-/* The photo section (left half of the card). Add more imports here to get a
-   crossfading slideshow; with a single photo it just fills the panel. */
 const PHOTOS = [
   { src: lopit, alt: 'People communicating with sign language' },
 ];
-
-/* Full-page background behind the floating card (shown blurred and dimmed).
-   Swap in any image you like. */
 const BG_IMAGE = lopit;
 
-/* ---------- Tokens (same as the landing page) ---------- */
 const C = {
   black: '#000000',
   red: '#E50914',
@@ -29,13 +23,11 @@ const C = {
 };
 const FONT = "'Figtree', 'Segoe UI', Helvetica, Arial, sans-serif";
 
-/* Page spotlight follows the cursor */
 const trackPage = (e) => {
   const r = e.currentTarget.getBoundingClientRect();
   e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
   e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
 };
-/* Card edge glow + photo parallax follow the cursor */
 const trackCard = (e) => {
   const r = e.currentTarget.getBoundingClientRect();
   const x = e.clientX - r.left;
@@ -46,15 +38,29 @@ const trackCard = (e) => {
   e.currentTarget.style.setProperty('--py', ((y / r.height) * 2 - 1).toFixed(3));
 };
 
+const EMPTY = { name: '', email: '', password: '', confirmPassword: '' };
+
+const signUpErrorMessage = (code) => {
+  switch (code) {
+    case 'auth/email-already-in-use': return 'That email already has an account. Sign in instead.';
+    case 'auth/invalid-email': return 'Enter a valid email address.';
+    case 'auth/weak-password': return 'Use a password with at least 6 characters.';
+    case 'auth/network-request-failed': return 'Network error. Check your connection and try again.';
+    default: return 'Could not create your account. Try again.';
+  }
+};
+
 export default function Login() {
   const navigate = useNavigate();
-  const [formValues, setFormValues] = useState({ email: '', password: '' });
+  const [mode, setMode] = useState('signin'); // 'signin' | 'signup'
+  const [formValues, setFormValues] = useState(EMPTY);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [slide, setSlide] = useState(0);
 
-  // Load the font with a plain <link> (once)
+  const isSignUp = mode === 'signup';
+
   useEffect(() => {
     if (document.getElementById('figtree-font')) return;
     const link = document.createElement('link');
@@ -64,7 +70,6 @@ export default function Login() {
     document.head.appendChild(link);
   }, []);
 
-  // Photo slideshow (only when there is more than one photo)
   useEffect(() => {
     if (PHOTOS.length < 2) return undefined;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
@@ -73,6 +78,15 @@ export default function Login() {
   }, []);
 
   const handleChange = (e) => setFormValues({ ...formValues, [e.target.name]: e.target.value });
+
+  const switchMode = (next) => {
+    if (next === mode) return;
+    setMode(next);
+    setError('');
+    setShowPassword(false);
+    // keep email so people don't retype it, clear the rest
+    setFormValues({ ...EMPTY, email: formValues.email });
+  };
 
   const checkIfAdmin = async (uid) => {
     try {
@@ -95,16 +109,13 @@ export default function Login() {
     }
   };
 
-  const handleLogIn = async (e) => {
-    e.preventDefault();
+  const handleLogIn = async () => {
     if (!formValues.email || !formValues.password) {
       setError('Enter both your email and password.');
       return;
     }
-
     setLoading(true);
     setError('');
-
     try {
       const { email, password } = formValues;
       const userCredential = await signInWithEmailAndPassword(firebaseAuth, email, password);
@@ -116,12 +127,60 @@ export default function Login() {
     }
   };
 
+  const handleSignUp = async () => {
+    const { name, email, password, confirmPassword } = formValues;
+    if (!name.trim() || !email || !password || !confirmPassword) {
+      setError('Fill in all the fields.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Use a password with at least 6 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    try {
+      const cred = await createUserWithEmailAndPassword(firebaseAuth, email, password);
+      try {
+        await updateProfile(cred.user, { displayName: name.trim() });
+      } catch (err) {
+        console.error('Could not set display name:', err);
+      }
+      try {
+        // NOTE: adjust these fields to match what your old Signup page saved.
+        await setDoc(doc(db, 'salinterpret', cred.user.uid), {
+          name: name.trim(),
+          email,
+          roles: ['user'],
+          createdAt: serverTimestamp(),
+        });
+      } catch (err) {
+        console.error('Could not save user profile:', err);
+      }
+      navigate('/UserMain');
+    } catch (err) {
+      console.log('Error during sign-up:', err);
+      setError(signUpErrorMessage(err.code));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    return isSignUp ? handleSignUp() : handleLogIn();
+  };
+
   const goHome = (e) => { e.preventDefault(); navigate('/'); };
-  const goSignup = (e) => { e.preventDefault(); navigate('/signup'); };
+  const onTab = (next) => (e) => { e.preventDefault(); switchMode(next); };
 
   return (
     <main className="sl-page" onMouseMove={trackPage}>
-      {/* Plain <style> tag: applies the moment the page mounts, no style-injection timing involved */}
       <style>{css}</style>
 
       <div className="sl-bg" aria-hidden="true">
@@ -130,9 +189,7 @@ export default function Login() {
       <div className="sl-glow" aria-hidden="true" />
 
       <div className="sl-stage">
-        {/* One floating card, two halves */}
         <div className="sl-card" onMouseMove={trackCard}>
-          {/* Half 1: logo + photos */}
           <section className="sl-media">
             {PHOTOS.map((p, i) => (
               <img key={i} src={p.src} alt={p.alt} className={`sl-photo${i === slide ? ' on' : ''}`} />
@@ -159,23 +216,55 @@ export default function Login() {
             )}
           </section>
 
-          {/* Half 2: sign in / sign up */}
           <section className="sl-form">
             <a href="/" className="sl-mobile-brand" aria-label="Salinterpret home" onClick={goHome}>
               <img src={logo} alt="Salinterpret" />
             </a>
 
-            <nav className="sl-tabs" aria-label="Account">
-              <span aria-current="page">Sign in</span>
-              <a href="/signup" onClick={goSignup}>Sign up</a>
-            </nav>
+            <div className="sl-tabs" role="tablist" aria-label="Account">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!isSignUp}
+                className={!isSignUp ? 'on' : ''}
+                onClick={onTab('signin')}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isSignUp}
+                className={isSignUp ? 'on' : ''}
+                onClick={onTab('signup')}
+              >
+                Sign up
+              </button>
+            </div>
 
-            <h1 className="sl-title">Welcome back</h1>
-            <p className="sl-lede">Sign in to start interpreting.</p>
+            <h1 className="sl-title">{isSignUp ? 'Create your account' : 'Welcome back'}</h1>
+            <p className="sl-lede">
+              {isSignUp ? 'Sign up to start interpreting.' : 'Sign in to start interpreting.'}
+            </p>
 
             {error && <div className="sl-error" role="alert">{error}</div>}
 
-            <form onSubmit={handleLogIn} noValidate>
+            <form onSubmit={handleSubmit} noValidate>
+              {isSignUp && (
+                <div className="sl-field">
+                  <input
+                    id="sl-name"
+                    type="text"
+                    name="name"
+                    placeholder=" "
+                    autoComplete="name"
+                    value={formValues.name}
+                    onChange={handleChange}
+                  />
+                  <label htmlFor="sl-name">Full name</label>
+                </div>
+              )}
+
               <div className="sl-field">
                 <input
                   id="sl-email"
@@ -195,7 +284,7 @@ export default function Login() {
                   type={showPassword ? 'text' : 'password'}
                   name="password"
                   placeholder=" "
-                  autoComplete="current-password"
+                  autoComplete={isSignUp ? 'new-password' : 'current-password'}
                   value={formValues.password}
                   onChange={handleChange}
                   className="has-toggle"
@@ -216,22 +305,43 @@ export default function Login() {
                 </button>
               </div>
 
+              {isSignUp && (
+                <div className="sl-field">
+                  <input
+                    id="sl-confirm"
+                    type={showPassword ? 'text' : 'password'}
+                    name="confirmPassword"
+                    placeholder=" "
+                    autoComplete="new-password"
+                    value={formValues.confirmPassword}
+                    onChange={handleChange}
+                  />
+                  <label htmlFor="sl-confirm">Confirm password</label>
+                </div>
+              )}
+
               <div className="sl-footer">
-                <label className="sl-remember" htmlFor="sl-remember">
-                  <input type="checkbox" id="sl-remember" />
-                  <span>Remember me</span>
-                </label>
+                {!isSignUp ? (
+                  <label className="sl-remember" htmlFor="sl-remember">
+                    <input type="checkbox" id="sl-remember" />
+                    <span>Remember me</span>
+                  </label>
+                ) : <span />}
                 <a href="mailto:salinterpretasl@gmail.com" className="sl-help">Need help?</a>
               </div>
 
               <button className="sl-submit" type="submit" disabled={loading}>
-                {loading ? 'Signing in...' : 'Sign in'}
+                {isSignUp
+                  ? (loading ? 'Creating account...' : 'Create account')
+                  : (loading ? 'Signing in...' : 'Sign in')}
               </button>
             </form>
 
             <p className="sl-signup">
-              New here?
-              <a href="/signup" onClick={goSignup}>Sign up now</a>
+              {isSignUp ? 'Already have an account?' : 'New here?'}
+              <a href="#" onClick={onTab(isSignUp ? 'signin' : 'signup')}>
+                {isSignUp ? 'Sign in' : 'Sign up now'}
+              </a>
             </p>
           </section>
         </div>
@@ -240,7 +350,6 @@ export default function Login() {
   );
 }
 
-/* All class names are prefixed "sl-" so nothing else in the app can collide with them. */
 const css = `
 .sl-page {
   --mx: 50%;
@@ -257,7 +366,6 @@ const css = `
 }
 .sl-page *, .sl-page *::before, .sl-page *::after { box-sizing: border-box; }
 
-/* page background photo, blurred and dimmed */
 .sl-bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: #050505; }
 .sl-bg img {
   width: 100%; height: 100%; object-fit: cover;
@@ -265,7 +373,6 @@ const css = `
   transform: scale(1.1);
 }
 
-/* dark wash + soft glows + dotted grid revealed around the cursor */
 .sl-glow {
   position: fixed; inset: 0; z-index: 0; pointer-events: none;
   background:
@@ -281,7 +388,6 @@ const css = `
           mask-image: radial-gradient(380px circle at var(--mx) var(--my), #000, transparent 70%);
 }
 
-/* ---------- Floating card with two halves ---------- */
 .sl-stage {
   position: relative; z-index: 1;
   min-height: 100%;
@@ -302,7 +408,6 @@ const css = `
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 40px 100px rgba(0, 0, 0, 0.7), 0 0 100px rgba(229, 9, 20, 0.16);
 }
-/* edge glow that follows the cursor */
 .sl-card::after {
   content: ''; position: absolute; inset: 0; z-index: 3; border-radius: inherit; padding: 1px; pointer-events: none;
   background: radial-gradient(300px circle at var(--cx) var(--cy), rgba(229, 9, 20, 0.9), rgba(64, 97, 231, 0.35) 45%, transparent 70%);
@@ -311,7 +416,6 @@ const css = `
           mask-composite: exclude;
 }
 
-/* ---------- Half 1: logo + photos ---------- */
 .sl-media { position: relative; overflow: hidden; min-height: 320px; background: #060606; isolation: isolate; }
 .sl-photo {
   position: absolute; inset: 0; width: 100%; height: 100%;
@@ -338,14 +442,12 @@ const css = `
 .sl-dots button:hover { background: rgba(255, 255, 255, 0.6); }
 .sl-dots button.on { width: 44px; background: ${C.red}; }
 
-/* ---------- Half 2: form ---------- */
 .sl-form {
   position: relative;
   display: flex; flex-direction: column; justify-content: center;
   padding: 44px clamp(24px, 5vw, 52px);
   background: linear-gradient(180deg, #101010, #0a0a0a);
 }
-/* glowing divider between the halves, like the curve on the landing page */
 .sl-form::before {
   content: ''; position: absolute; inset: 0 auto 0 0; width: 2px;
   background: linear-gradient(to bottom, transparent, ${C.red} 30%, ${C.blue} 70%, transparent);
@@ -359,14 +461,14 @@ const css = `
   border-radius: 12px; background: #1a1a1a;
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
-.sl-tabs span, .sl-tabs a {
-  padding: 10px; border-radius: 9px; text-align: center; text-decoration: none;
-  font-weight: 600; font-size: 0.95rem;
+.sl-tabs button {
+  padding: 10px; border: 0; border-radius: 9px; text-align: center;
+  background: transparent; color: ${C.gray}; cursor: pointer;
+  font: 600 0.95rem ${FONT};
   transition: background 0.2s ease, color 0.2s ease;
 }
-.sl-tabs span { background: ${C.red}; color: ${C.white}; }
-.sl-tabs a { color: ${C.gray}; }
-.sl-tabs a:hover { color: ${C.white}; background: rgba(255, 255, 255, 0.06); }
+.sl-tabs button:hover { color: ${C.white}; background: rgba(255, 255, 255, 0.06); }
+.sl-tabs button.on, .sl-tabs button.on:hover { background: ${C.red}; color: ${C.white}; }
 
 .sl-title { margin: 0 0 6px; font-size: 2rem; font-weight: 900; letter-spacing: -0.02em; line-height: 1.15; }
 .sl-lede { margin: 0 0 22px; color: ${C.gray}; font-size: 1.02rem; }
@@ -431,11 +533,10 @@ const css = `
 .sl-signup a { margin-left: 6px; color: ${C.white}; font-weight: 600; text-decoration: none; }
 .sl-signup a:hover { text-decoration: underline; }
 
-.sl-tabs a:focus-visible, .sl-submit:focus-visible, .sl-toggle:focus-visible,
+.sl-tabs button:focus-visible, .sl-submit:focus-visible, .sl-toggle:focus-visible,
 .sl-help:focus-visible, .sl-brand:focus-visible, .sl-mobile-brand:focus-visible,
 .sl-dots button:focus-visible, .sl-signup a:focus-visible { outline: 3px solid ${C.white}; outline-offset: 3px; }
 
-/* ---------- Responsive ---------- */
 @media (max-width: 860px) {
   .sl-card { grid-template-columns: 1fr; max-width: 460px; min-height: 0; }
   .sl-media { display: none; }
