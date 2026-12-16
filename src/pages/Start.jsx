@@ -1,6 +1,6 @@
 // SalinterpretLandingPage.jsx
 import React, { useState, useEffect, useRef } from 'react';
-import styled, { createGlobalStyle, keyframes } from 'styled-components';
+import styled, { createGlobalStyle, keyframes, css } from 'styled-components';
 import { Link } from 'react-router-dom';
 import { Analytics } from '@vercel/analytics/react';
 import logo from '../assets/logo.png';
@@ -29,6 +29,18 @@ const pop = keyframes`
   to   { opacity: 1; transform: none; }
 `;
 
+const scan = keyframes`
+  0%   { transform: translateY(-90px); opacity: 0; }
+  15%  { opacity: 1; }
+  85%  { opacity: 1; }
+  100% { transform: translateY(430px); opacity: 0; }
+`;
+
+const pulse = keyframes`
+  0%, 100% { box-shadow: 0 0 0 0 rgba(229, 9, 20, 0.7); }
+  50%      { box-shadow: 0 0 0 6px rgba(229, 9, 20, 0); }
+`;
+
 const GlobalStyle = createGlobalStyle`
   @import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800;900&display=swap');
   *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
@@ -48,6 +60,13 @@ const GlobalStyle = createGlobalStyle`
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
 `;
+
+/* Cursor tracking: exposes the pointer position inside an element as CSS variables. */
+const trackPointer = (e) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
+  e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
+};
 
 /* ---------- Hand landmark model (21 points, like a vision model sees a hand) ---------- */
 const rad = (d) => (d * Math.PI) / 180;
@@ -119,24 +138,34 @@ const HandSkeleton = ({ curls }) => {
   );
 };
 
+/* Cycles through the signs on its own, until a visitor picks one. */
 const useSigns = () => {
   const [reduce] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
-  const [idx, setIdx] = useState(0);
-  const [curls, setCurls] = useState(SIGNS[0].curls);
-  const curlsRef = useRef(SIGNS[0].curls);
+  const startIdx = reduce ? 2 : 0;
+  const [idx, setIdx] = useState(startIdx);
+  const [curls, setCurls] = useState(SIGNS[startIdx].curls);
+  const curlsRef = useRef(SIGNS[startIdx].curls);
+  const lastPick = useRef(0);
 
   useEffect(() => {
     if (reduce) return undefined;
-    const t = setInterval(() => setIdx((i) => (i + 1) % SIGNS.length), 2600);
+    const t = setInterval(() => {
+      if (Date.now() - lastPick.current < 7000) return;
+      setIdx((i) => (i + 1) % SIGNS.length);
+    }, 2600);
     return () => clearInterval(t);
   }, [reduce]);
 
   useEffect(() => {
-    if (reduce) return undefined;
-    const from = curlsRef.current;
     const to = SIGNS[idx].curls;
+    if (reduce) {
+      curlsRef.current = to;
+      setCurls(to);
+      return undefined;
+    }
+    const from = curlsRef.current;
     const start = performance.now();
     let raf;
     const tick = (now) => {
@@ -151,21 +180,68 @@ const useSigns = () => {
     return () => cancelAnimationFrame(raf);
   }, [idx, reduce]);
 
-  return reduce ? { sign: SIGNS[2], curls: SIGNS[2].curls } : { sign: SIGNS[idx], curls };
+  const pick = (i) => {
+    lastPick.current = Date.now();
+    setIdx(i);
+  };
+
+  return { sign: SIGNS[idx], curls, idx, pick, reduce };
 };
+
+/* ---------- Shared card effects ---------- */
+const lift = css`
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  &:hover {
+    transform: scale(1.04);
+    z-index: 3;
+    box-shadow: 0 18px 36px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(229, 9, 20, 0.55);
+  }
+`;
+
+// A red light that follows the cursor across the card.
+const glow = css`
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgba(229, 9, 20, 0.24), transparent 70%);
+  }
+  &:hover::after { opacity: 1; }
+`;
 
 /* ---------- Hero ---------- */
 const Hero = styled.header`
   position: relative;
-  min-height: 620px;
+  min-height: 740px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 140px 4% 120px;
+  padding: 130px 4% 150px;
+  overflow: hidden;
   background:
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.8) 0%, rgba(0, 0, 0, 0.55) 45%, rgba(0, 0, 0, 0.9) 100%),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.6) 45%, rgba(0, 0, 0, 0.95) 100%),
     url(${lopit}) center / cover no-repeat;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: radial-gradient(560px circle at var(--mx, 72%) var(--my, 40%), rgba(229, 9, 20, 0.22), transparent 65%);
+  }
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1.4px) 0 0 / 26px 26px;
+    -webkit-mask-image: radial-gradient(380px circle at var(--mx, 72%) var(--my, 40%), #000, transparent 70%);
+            mask-image: radial-gradient(380px circle at var(--mx, 72%) var(--my, 40%), #000, transparent 70%);
+  }
 `;
 
 const TopBar = styled.div`
@@ -175,7 +251,7 @@ const TopBar = styled.div`
   align-items: center;
   justify-content: space-between;
   padding: 22px 4%;
-  z-index: 3;
+  z-index: 4;
   img { height: 44px; width: auto; }
 `;
 
@@ -193,22 +269,39 @@ const Button = styled.a`
   &:hover { background: #f6121d; }
 `;
 
-const HeroInner = styled.div`
-  max-width: 820px;
+const HeroGrid = styled.div`
   position: relative;
   z-index: 2;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 56px;
+  align-items: center;
+  @media (max-width: 900px) {
+    grid-template-columns: 1fr;
+    gap: 44px;
+  }
+`;
+
+const HeroText = styled.div`
+  text-align: left;
 `;
 
 const HeroTitle = styled.h1`
-  font-size: clamp(2.3rem, 6vw, 4rem);
+  font-size: clamp(2.4rem, 5.4vw, 4.2rem);
   font-weight: 900;
-  line-height: 1.1;
-  margin-bottom: 16px;
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+  margin-bottom: 18px;
 `;
 
 const HeroSub = styled.p`
-  font-size: clamp(1.1rem, 2.2vw, 1.5rem);
-  margin-bottom: 20px;
+  font-size: clamp(1.1rem, 2.2vw, 1.45rem);
+  color: #e6e6e6;
+  margin-bottom: 26px;
+  max-width: 30ch;
 `;
 
 const Ask = styled.p`
@@ -218,36 +311,39 @@ const Ask = styled.p`
 const BarForm = styled.form`
   display: flex;
   gap: 8px;
-  max-width: 700px;
-  margin: 18px auto 0;
+  max-width: 620px;
+  margin: 14px 0 0;
   @media (max-width: 700px) { flex-direction: column; }
 `;
 
 const BarInput = styled.input`
   flex: 1;
+  min-width: 0;
   height: 56px;
-  padding: 0 16px;
-  border: 1px solid rgba(128, 128, 128, 0.7);
-  border-radius: 4px;
-  background: rgba(22, 22, 22, 0.7);
+  padding: 0 18px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 10px;
+  background: rgba(20, 20, 20, 0.7);
+  backdrop-filter: blur(6px);
   color: ${C.white};
   font: 400 1rem ${FONT};
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
   &::placeholder { color: ${C.gray}; }
-  &:focus { outline: none; border-color: ${C.white}; }
+  &:focus { outline: none; border-color: ${C.white}; box-shadow: 0 0 0 4px rgba(229, 9, 20, 0.3); }
 `;
 
 const BarButton = styled.button`
   height: 56px;
   padding: 0 28px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 10px;
   background: ${C.red};
   color: ${C.white};
-  font: 600 clamp(1.1rem, 2vw, 1.5rem) ${FONT};
+  font: 700 clamp(1.05rem, 2vw, 1.3rem) ${FONT};
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.2s ease;
-  &:hover { background: #f6121d; }
+  transition: background 0.2s ease, transform 0.2s ease;
+  &:hover { background: #f6121d; transform: translateY(-1px); }
 `;
 
 const EmailBar = () => {
@@ -269,6 +365,146 @@ const EmailBar = () => {
       />
       <BarButton type="submit">Get Started <span aria-hidden="true">›</span></BarButton>
     </BarForm>
+  );
+};
+
+/* Hero: live "camera" viewfinder you can play with */
+const Finder = styled.div`
+  position: relative;
+  justify-self: center;
+  width: 100%;
+  max-width: 430px;
+  perspective: 1000px;
+`;
+
+const FinderCard = styled.div`
+  position: relative;
+  overflow: hidden;
+  padding: 50px 22px 20px;
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(160deg, rgba(42, 42, 42, 0.78), rgba(8, 8, 8, 0.9));
+  backdrop-filter: blur(10px);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65), 0 0 90px rgba(229, 9, 20, 0.2);
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.2s ease-out;
+  will-change: transform;
+
+  .status {
+    position: absolute;
+    inset: 16px 20px auto 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.85rem;
+    color: ${C.gray};
+  }
+  .live { display: inline-flex; align-items: center; gap: 8px; color: ${C.white}; font-weight: 600; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: ${C.red}; animation: ${pulse} 1.6s infinite; }
+
+  .stage { position: relative; }
+  .stage svg { width: 100%; height: auto; max-height: 360px; display: block; }
+  .scan {
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 90px;
+    pointer-events: none;
+    background: linear-gradient(to bottom, transparent, rgba(229, 9, 20, 0.28), transparent);
+    animation: ${scan} 3.6s ease-in-out infinite;
+  }
+  .corner { position: absolute; width: 22px; height: 22px; border: 0 solid rgba(255, 255, 255, 0.85); pointer-events: none; }
+  .tl { top: 44px; left: 14px; border-top-width: 3px; border-left-width: 3px; border-top-left-radius: 8px; }
+  .tr { top: 44px; right: 14px; border-top-width: 3px; border-right-width: 3px; border-top-right-radius: 8px; }
+  .bl { bottom: 92px; left: 14px; border-bottom-width: 3px; border-left-width: 3px; border-bottom-left-radius: 8px; }
+  .br { bottom: 92px; right: 14px; border-bottom-width: 3px; border-right-width: 3px; border-bottom-right-radius: 8px; }
+`;
+
+const Readout = styled.div`
+  position: relative;
+  margin-top: 14px;
+  padding: 12px 16px 14px;
+  border-left: 4px solid ${C.red};
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  .top { display: flex; align-items: baseline; gap: 12px; }
+  .top > span { color: ${C.gray}; font-size: 0.9rem; }
+  .sign { font-size: 1.9rem; font-weight: 900; line-height: 1; animation: ${pop} 0.3s ease both; }
+  .match { margin-left: auto; color: ${C.green}; font-weight: 600; }
+  .track { height: 6px; margin-top: 10px; border-radius: 3px; background: #333; overflow: hidden; }
+  .fill { height: 100%; border-radius: inherit; background: ${C.green}; transition: width 0.6s ease; }
+`;
+
+const Picker = styled.div`
+  margin-top: 18px;
+  text-align: center;
+  .label { font-size: 0.95rem; color: ${C.gray}; margin-bottom: 10px; }
+  .pills { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+  .note { margin-top: 10px; min-height: 1.5em; font-size: 0.9rem; color: ${C.gray}; }
+`;
+
+const Pill = styled.button`
+  padding: 9px 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(0, 0, 0, 0.5);
+  color: ${C.white};
+  font: 700 1rem ${FONT};
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+  &:hover { border-color: ${C.white}; transform: translateY(-2px); }
+  &[aria-pressed='true'] { background: ${C.red}; border-color: ${C.red}; }
+`;
+
+const HandFinder = ({ sign, curls, idx, pick, reduce }) => {
+  const tilt = (e) => {
+    if (reduce) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width - 0.5;
+    const py = (e.clientY - r.top) / r.height - 0.5;
+    e.currentTarget.style.setProperty('--ry', `${(px * 12).toFixed(2)}deg`);
+    e.currentTarget.style.setProperty('--rx', `${(-py * 12).toFixed(2)}deg`);
+  };
+  const untilt = (e) => {
+    e.currentTarget.style.setProperty('--ry', '0deg');
+    e.currentTarget.style.setProperty('--rx', '0deg');
+  };
+  return (
+    <Finder>
+      <FinderCard onMouseMove={tilt} onMouseLeave={untilt}>
+        <div className="status">
+          <span className="live"><span className="dot" aria-hidden="true" />Live camera view</span>
+          <span>21 points tracked</span>
+        </div>
+        <div className="stage">
+          <HandSkeleton curls={curls} />
+          <div className="scan" aria-hidden="true" />
+        </div>
+        <span className="corner tl" aria-hidden="true" />
+        <span className="corner tr" aria-hidden="true" />
+        <span className="corner bl" aria-hidden="true" />
+        <span className="corner br" aria-hidden="true" />
+        <Readout aria-live="polite">
+          <div className="top">
+            <span>Reading</span>
+            <strong className="sign" key={sign.label}>{sign.label}</strong>
+            <span className="match">{sign.conf}% match</span>
+          </div>
+          <div className="track" aria-hidden="true"><div className="fill" style={{ width: `${sign.conf}%` }} /></div>
+        </Readout>
+      </FinderCard>
+
+      <Picker>
+        <p className="label">Try a sign</p>
+        <div className="pills" role="group" aria-label="Choose a sign to show">
+          {SIGNS.map((s, i) => (
+            <Pill key={s.label} type="button" aria-pressed={idx === i} onClick={() => pick(i)}>
+              {s.label}
+            </Pill>
+          ))}
+        </div>
+        <p className="note">{sign.note}</p>
+      </Picker>
+    </Finder>
   );
 };
 
@@ -311,7 +547,7 @@ const RowViewport = styled.div`
 
 const Track = styled.div`
   display: flex;
-  gap: 10px;
+  gap: 14px;
   overflow-x: auto;
   scroll-snap-type: x proximity;
   padding: 40px 4%;
@@ -340,26 +576,31 @@ const Arrow = styled.button`
   @media (hover: none) { display: none; }
 `;
 
-const lift = `
-  transition: transform 0.25s ease, box-shadow 0.25s ease;
-  &:hover { transform: scale(1.07); z-index: 3; box-shadow: 0 14px 30px rgba(0, 0, 0, 0.7); }
-`;
-
 const PartCard = styled.article`
   position: relative;
-  width: 240px;
-  min-height: 290px;
-  padding: 24px 22px;
-  border-radius: 6px;
-  background: linear-gradient(160deg, #303030, #1a1a1a 55%, #0d0d0d);
+  width: 250px;
+  min-height: 310px;
+  padding: 22px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(165deg, #262626 0%, #141414 58%, #0b0b0b 100%);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   overflow: hidden;
   ${lift}
-  &::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 4px; background: ${C.red}; }
-  .icon { font-size: 4.2rem; line-height: 1; }
-  h3 { font-size: 1.5rem; font-weight: 800; line-height: 1.1; margin-bottom: 8px; }
+  ${glow}
+  .tile {
+    width: 84px;
+    height: 84px;
+    border-radius: 22px;
+    display: grid;
+    place-items: center;
+    background: radial-gradient(circle at 30% 25%, rgba(229, 9, 20, 0.55), rgba(229, 9, 20, 0.12) 70%);
+    border: 1px solid rgba(229, 9, 20, 0.45);
+  }
+  .icon { font-size: 2.6rem; line-height: 1; }
+  h3 { font-size: 1.45rem; font-weight: 800; line-height: 1.12; margin-bottom: 8px; }
   p { font-size: 0.95rem; color: ${C.gray}; }
 `;
 
@@ -368,21 +609,31 @@ const TeamCard = styled.article`
   width: 240px;
   max-width: 420px;
   aspect-ratio: 2 / 3;
-  border-radius: 6px;
+  border-radius: 14px;
   overflow: hidden;
   background: #1a1a1a;
   ${lift}
-  img { width: 100%; height: 100%; object-fit: cover; }
+  img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.5s ease; }
+  &:hover img { transform: scale(1.05); }
   .info {
     position: absolute;
     inset: auto 0 0 0;
-    padding: 70px 18px 18px;
-    background: linear-gradient(to top, rgba(0, 0, 0, 0.95) 30%, transparent);
+    padding: 90px 18px 18px;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.96) 35%, transparent);
   }
-  h3 { font-size: 1.25rem; font-weight: 800; line-height: 1.15; }
-  .role { color: #ff4b55; font-weight: 600; font-size: 0.9rem; }
+  h3 { font-size: 1.25rem; font-weight: 800; line-height: 1.15; margin-top: 8px; }
+  .role {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(229, 9, 20, 0.2);
+    border: 1px solid rgba(229, 9, 20, 0.6);
+    color: #ff6a72;
+    font-weight: 600;
+    font-size: 0.82rem;
+  }
   .bio { font-size: 0.88rem; color: ${C.gray}; max-height: 0; opacity: 0; overflow: hidden; transition: max-height 0.3s ease, opacity 0.3s ease; }
-  &:hover .bio { max-height: 90px; opacity: 1; margin-top: 6px; }
+  &:hover .bio, &:focus-within .bio { max-height: 90px; opacity: 1; margin-top: 6px; }
   @media (hover: none) { .bio { max-height: none; opacity: 1; margin-top: 6px; } }
 `;
 
@@ -438,9 +689,10 @@ const Screen = styled.div`
   width: 100%;
   max-width: 500px;
   padding: 40px 24px 24px;
-  border: 2px solid #333;
-  border-radius: 16px;
+  border: 1px solid #333;
+  border-radius: 20px;
   background: radial-gradient(circle at 50% 45%, rgba(229, 9, 20, 0.3), #0a0a0a 65%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
   &::before {
     content: '';
     position: absolute;
@@ -479,6 +731,7 @@ const Phone = styled.div`
   border: 8px solid #262626;
   border-radius: 38px;
   background: radial-gradient(circle at 50% 40%, rgba(229, 9, 20, 0.28), #0a0a0a 70%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -502,10 +755,11 @@ const Phone = styled.div`
 const Chat = styled.div`
   width: 100%;
   max-width: 460px;
-  padding: 20px;
-  border: 2px solid #333;
-  border-radius: 16px;
+  padding: 22px;
+  border: 1px solid #333;
+  border-radius: 20px;
   background: #0d0d0d;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -520,10 +774,11 @@ const Chat = styled.div`
 const ConfCard = styled.div`
   width: 100%;
   max-width: 460px;
-  padding: 18px;
-  border: 2px solid #333;
-  border-radius: 16px;
+  padding: 20px;
+  border: 1px solid #333;
+  border-radius: 20px;
   background: #0d0d0d;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
   .head { font-size: 0.85rem; color: ${C.gray}; margin-bottom: 8px; }
   .row { display: grid; grid-template-columns: 90px 1fr 48px; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid #222; }
   .row:first-of-type { border-top: 0; }
@@ -549,16 +804,31 @@ const ReasonGrid = styled.div`
 `;
 
 const Reason = styled.article`
-  min-height: 250px;
-  padding: 22px;
-  border-radius: 16px;
+  position: relative;
+  min-height: 260px;
+  padding: 24px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   background: linear-gradient(149deg, #192247 0%, #210e17 95%);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  h3 { font-size: 1.4rem; font-weight: 800; line-height: 1.2; margin-bottom: 10px; }
+  overflow: hidden;
+  transition: transform 0.25s ease, border-color 0.25s ease;
+  ${glow}
+  &:hover { transform: translateY(-6px); border-color: rgba(229, 9, 20, 0.6); }
+  .tile {
+    width: 64px;
+    height: 64px;
+    border-radius: 18px;
+    display: grid;
+    place-items: center;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+  .icon { font-size: 2rem; line-height: 1; }
+  h3 { font-size: 1.4rem; font-weight: 800; line-height: 1.2; margin-bottom: 8px; }
   p { color: ${C.gray}; }
-  .icon { align-self: flex-end; font-size: 3.4rem; line-height: 1; }
 `;
 
 /* ---------- FAQ ---------- */
@@ -568,6 +838,7 @@ const FaqWrap = styled.section`
   text-align: center;
   scroll-margin-top: 0;
   > h2 { font-size: clamp(1.9rem, 4.4vw, 3.1rem); font-weight: 900; margin-bottom: 28px; }
+  ${BarForm} { margin-left: auto; margin-right: auto; }
 `;
 
 const FaqList = styled.div`
@@ -578,7 +849,11 @@ const FaqList = styled.div`
 
 const FaqItem = styled.div`
   margin-bottom: 8px;
+  border-radius: 12px;
+  overflow: hidden;
   background: ${C.panel};
+  border: 1px solid ${({ $open }) => ($open ? 'rgba(229, 9, 20, 0.6)' : 'transparent')};
+  transition: border-color 0.25s ease;
   button {
     width: 100%;
     display: flex;
@@ -596,8 +871,18 @@ const FaqItem = styled.div`
     &:hover { background: #414141; }
   }
   .plus { font-size: 2.2rem; line-height: 1; transition: transform 0.25s ease; transform: rotate(${({ $open }) => ($open ? '45deg' : '0')}); }
+  .wrap {
+    display: grid;
+    grid-template-rows: ${({ $open }) => ($open ? '1fr' : '0fr')};
+    transition: grid-template-rows 0.3s ease;
+  }
+  .inner {
+    min-height: 0;
+    overflow: hidden;
+    visibility: ${({ $open }) => ($open ? 'visible' : 'hidden')};
+    transition: visibility 0.3s;
+  }
   .answer {
-    display: ${({ $open }) => ($open ? 'block' : 'none')};
     padding: 22px 24px;
     border-top: 1px solid ${C.black};
     font-size: clamp(1rem, 2vw, 1.3rem);
@@ -649,7 +934,8 @@ const FAQ = [
 
 /* ---------- Page ---------- */
 const SalinterpretLandingPage = () => {
-  const { sign, curls } = useSigns();
+  const signs = useSigns();
+  const { sign, curls } = signs;
   const [open, setOpen] = useState(0);
 
   const chip = (
@@ -665,24 +951,27 @@ const SalinterpretLandingPage = () => {
       <GlobalStyle />
       <Analytics />
 
-      <Hero id="home">
+      <Hero id="home" onMouseMove={trackPointer}>
         <TopBar>
           <a href="#home" aria-label="Salinterpret home"><img src={logo} alt="Salinterpret" /></a>
           <Button as={Link} to="/login">Sign in</Button>
         </TopBar>
-        <HeroInner>
-          <HeroTitle>Your hands already say it. Now everyone can read it.</HeroTitle>
-          <HeroSub>Real-time ASL to text, for signers and non-signers.</HeroSub>
-          <Ask>Ready to start signing? Enter your email to get started.</Ask>
-          <EmailBar />
-        </HeroInner>
+        <HeroGrid>
+          <HeroText>
+            <HeroTitle>Your hands already say it. Now everyone can read it.</HeroTitle>
+            <HeroSub>Real-time ASL to text, for signers and non-signers.</HeroSub>
+            <Ask>Ready to start signing? Enter your email to get started.</Ask>
+            <EmailBar />
+          </HeroText>
+          <HandFinder {...signs} />
+        </HeroGrid>
       </Hero>
       <Curve />
 
       <Row id="how" title="Every sign has five parts">
         {PARTS.map((p) => (
-          <PartCard key={p.name}>
-            <span className="icon" aria-hidden="true">{p.icon}</span>
+          <PartCard key={p.name} onMouseMove={trackPointer}>
+            <span className="tile"><span className="icon" aria-hidden="true">{p.icon}</span></span>
             <div>
               <h3>{p.name}</h3>
               <p>{p.text}</p>
@@ -779,12 +1068,12 @@ const SalinterpretLandingPage = () => {
         <h2>More reasons to try it</h2>
         <ReasonGrid>
           {REASONS.map((r) => (
-            <Reason key={r.title}>
+            <Reason key={r.title} onMouseMove={trackPointer}>
+              <span className="tile"><span className="icon" aria-hidden="true">{r.icon}</span></span>
               <div>
                 <h3>{r.title}</h3>
                 <p>{r.desc}</p>
               </div>
-              <span className="icon" aria-hidden="true">{r.icon}</span>
             </Reason>
           ))}
         </ReasonGrid>
@@ -793,11 +1082,11 @@ const SalinterpretLandingPage = () => {
       <div style={{ borderTop: `8px solid ${C.line}`, paddingTop: 24 }} id="about">
         <Row title="Meet the team">
           {TEAM.map((m) => (
-            <TeamCard key={m.name}>
+            <TeamCard key={m.name} tabIndex={0}>
               <img src={m.img} alt={m.name} />
               <div className="info">
+                <span className="role">{m.role}</span>
                 <h3>{m.name}</h3>
-                <p className="role">{m.role}</p>
                 <p className="bio">{m.bio}</p>
               </div>
             </TeamCard>
@@ -814,7 +1103,11 @@ const SalinterpretLandingPage = () => {
                 <span>{f.q}</span>
                 <span className="plus" aria-hidden="true">+</span>
               </button>
-              <div className="answer" role="region">{f.a}</div>
+              <div className="wrap">
+                <div className="inner">
+                  <div className="answer" role="region">{f.a}</div>
+                </div>
+              </div>
             </FaqItem>
           ))}
         </FaqList>
