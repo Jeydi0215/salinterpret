@@ -14,6 +14,10 @@ const PHOTOS = [
   { src: lopit, alt: 'People communicating with sign language' },
 ];
 
+/* Full-page background behind the floating card (shown blurred and dimmed).
+   Swap in any image you like. */
+const BG_IMAGE = lopit;
+
 /* ---------- Tokens (same as the landing page) ---------- */
 const C = {
   black: '#000000',
@@ -120,6 +124,9 @@ export default function Login() {
       {/* Plain <style> tag: applies the moment the page mounts, no style-injection timing involved */}
       <style>{css}</style>
 
+      <div className="sl-bg" aria-hidden="true">
+        <img src={BG_IMAGE} alt="" />
+      </div>
       <div className="sl-glow" aria-hidden="true" />
 
       <div className="sl-stage">
@@ -250,14 +257,22 @@ const css = `
 }
 .sl-page *, .sl-page *::before, .sl-page *::after { box-sizing: border-box; }
 
-/* page backdrop: soft glows + dotted grid revealed around the cursor */
+/* page background photo, blurred and dimmed */
+.sl-bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: #050505; }
+.sl-bg img {
+  width: 100%; height: 100%; object-fit: cover;
+  filter: blur(8px) saturate(1.1);
+  transform: scale(1.1);
+}
+
+/* dark wash + soft glows + dotted grid revealed around the cursor */
 .sl-glow {
   position: fixed; inset: 0; z-index: 0; pointer-events: none;
   background:
-    radial-gradient(520px circle at var(--mx) var(--my), rgba(229, 9, 20, 0.2), transparent 65%),
-    radial-gradient(900px 520px at 100% 0%, rgba(64, 97, 231, 0.16), transparent 60%),
-    radial-gradient(800px 500px at 0% 100%, rgba(229, 9, 20, 0.12), transparent 60%),
-    #050505;
+    radial-gradient(520px circle at var(--mx) var(--my), rgba(229, 9, 20, 0.22), transparent 65%),
+    radial-gradient(900px 520px at 100% 0%, rgba(64, 97, 231, 0.18), transparent 60%),
+    radial-gradient(800px 500px at 0% 100%, rgba(229, 9, 20, 0.14), transparent 60%),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.8) 0%, rgba(0, 0, 0, 0.62) 50%, rgba(0, 0, 0, 0.9) 100%);
 }
 .sl-glow::after {
   content: ''; position: absolute; inset: 0;
