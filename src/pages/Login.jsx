@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import styled, { createGlobalStyle } from 'styled-components';
+import React, { useEffect, useState } from 'react';
+import styled from 'styled-components';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { firebaseAuth } from '../utils/firebase-config';
 import { useNavigate } from 'react-router-dom';
@@ -8,6 +8,12 @@ import logo from '../assets/logo.png';
 import lopit from '../assets/lopit.png';
 
 const db = getFirestore();
+
+/* The photo section (left side). Add more imports here to get a slideshow;
+   with a single photo it just fills the panel. */
+const PHOTOS = [
+  { src: lopit, alt: 'People communicating with sign language' },
+];
 
 /* ---------- Tokens (same as the landing page) ---------- */
 const C = {
@@ -20,12 +26,7 @@ const C = {
 };
 const FONT = "'Figtree', 'Segoe UI', Helvetica, Arial, sans-serif";
 
-const GlobalStyle = createGlobalStyle`
-  @import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800;900&display=swap');
-  body { margin: 0; background: ${C.black}; font-family: ${FONT}; -webkit-font-smoothing: antialiased; }
-`;
-
-/* Red spotlight that follows the cursor */
+/* Spotlight that follows the cursor over the photo panel */
 const trackPointer = (e) => {
   const r = e.currentTarget.getBoundingClientRect();
   e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
@@ -38,6 +39,25 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [slide, setSlide] = useState(0);
+
+  // Load the font with a plain <link> (once), instead of an @import inside a global style.
+  useEffect(() => {
+    if (document.getElementById('figtree-font')) return;
+    const link = document.createElement('link');
+    link.id = 'figtree-font';
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800;900&display=swap';
+    document.head.appendChild(link);
+  }, []);
+
+  // Photo slideshow (only when there is more than one photo)
+  useEffect(() => {
+    if (PHOTOS.length < 2) return undefined;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const t = setInterval(() => setSlide((s) => (s + 1) % PHOTOS.length), 5000);
+    return () => clearInterval(t);
+  }, []);
 
   const handleChange = (e) => setFormValues({ ...formValues, [e.target.name]: e.target.value });
 
@@ -83,155 +103,221 @@ export default function Login() {
     }
   };
 
+  const goHome = (e) => { e.preventDefault(); navigate('/'); };
+  const goSignup = (e) => { e.preventDefault(); navigate('/signup'); };
+
   return (
-    <Page onMouseMove={trackPointer}>
-      <GlobalStyle />
+    <Page>
+      <div className="split">
+        {/* Left: logo + photos */}
+        <section className="showcase" onMouseMove={trackPointer}>
+          {PHOTOS.map((p, i) => (
+            <img key={i} src={p.src} alt={p.alt} className={`photo${i === slide ? ' on' : ''}`} />
+          ))}
+          <div className="shade" aria-hidden="true" />
 
-      <a href="/" className="brand" aria-label="Salinterpret home" onClick={(e) => { e.preventDefault(); navigate('/'); }}>
-        <img src={logo} alt="Salinterpret" />
-      </a>
+          <a href="/" className="brand" aria-label="Salinterpret home" onClick={goHome}>
+            <img src={logo} alt="Salinterpret" />
+          </a>
 
-      <div className="card">
-        <nav className="tabs" aria-label="Account">
-          <span aria-current="page">Sign in</span>
-          <a href="/signup" onClick={(e) => { e.preventDefault(); navigate('/signup'); }}>Sign up</a>
-        </nav>
+          {PHOTOS.length > 1 && (
+            <div className="dots" role="group" aria-label="Choose photo">
+              {PHOTOS.map((p, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className={i === slide ? 'on' : ''}
+                  aria-label={`Show photo ${i + 1}`}
+                  aria-pressed={i === slide}
+                  onClick={() => setSlide(i)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
 
-        <h1>Welcome back</h1>
-        <p className="lede">Sign in to start interpreting.</p>
+        {/* Right: sign in / sign up */}
+        <section className="auth">
+          <a href="/" className="mobile-brand" aria-label="Salinterpret home" onClick={goHome}>
+            <img src={logo} alt="Salinterpret" />
+          </a>
 
-        {error && <div className="error-message" role="alert">{error}</div>}
+          <div className="card">
+            <nav className="tabs" aria-label="Account">
+              <span aria-current="page">Sign in</span>
+              <a href="/signup" onClick={goSignup}>Sign up</a>
+            </nav>
 
-        <form onSubmit={handleLogIn} noValidate>
-          <div className="field">
-            <input
-              id="email"
-              type="email"
-              name="email"
-              placeholder=" "
-              autoComplete="email"
-              value={formValues.email}
-              onChange={handleChange}
-            />
-            <label htmlFor="email">Email address</label>
+            <h1>Welcome back</h1>
+            <p className="lede">Sign in to start interpreting.</p>
+
+            {error && <div className="error-message" role="alert">{error}</div>}
+
+            <form onSubmit={handleLogIn} noValidate>
+              <div className="field">
+                <input
+                  id="email"
+                  type="email"
+                  name="email"
+                  placeholder=" "
+                  autoComplete="email"
+                  value={formValues.email}
+                  onChange={handleChange}
+                />
+                <label htmlFor="email">Email address</label>
+              </div>
+
+              <div className="field">
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  name="password"
+                  placeholder=" "
+                  autoComplete="current-password"
+                  value={formValues.password}
+                  onChange={handleChange}
+                  className="has-toggle"
+                />
+                <label htmlFor="password">Password</label>
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                    <circle cx="12" cy="12" r="3" />
+                    {showPassword && <line x1="1" y1="1" x2="23" y2="23" />}
+                  </svg>
+                </button>
+              </div>
+
+              <div className="form-footer">
+                <label className="remember-me" htmlFor="remember">
+                  <input type="checkbox" id="remember" />
+                  <span>Remember me</span>
+                </label>
+                <a href="mailto:salinterpretasl@gmail.com" className="help-link">Need help?</a>
+              </div>
+
+              <button className="signin-button" type="submit" disabled={loading}>
+                {loading ? 'Signing in...' : 'Sign in'}
+              </button>
+            </form>
+
+            <p className="signup-now">
+              New here?
+              <a href="/signup" onClick={goSignup}>Sign up now</a>
+            </p>
           </div>
-
-          <div className="field">
-            <input
-              id="password"
-              type={showPassword ? 'text' : 'password'}
-              name="password"
-              placeholder=" "
-              autoComplete="current-password"
-              value={formValues.password}
-              onChange={handleChange}
-              className="has-toggle"
-            />
-            <label htmlFor="password">Password</label>
-            <button
-              type="button"
-              className="password-toggle"
-              onClick={() => setShowPassword((v) => !v)}
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
-              aria-pressed={showPassword}
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                <circle cx="12" cy="12" r="3" />
-                {showPassword && <line x1="1" y1="1" x2="23" y2="23" />}
-              </svg>
-            </button>
-          </div>
-
-          <div className="form-footer">
-            <label className="remember-me" htmlFor="remember">
-              <input type="checkbox" id="remember" />
-              <span>Remember me</span>
-            </label>
-            <a href="mailto:salinterpretasl@gmail.com" className="help-link">Need help?</a>
-          </div>
-
-          <button className="signin-button" type="submit" disabled={loading}>
-            {loading ? 'Signing in...' : 'Sign in'}
-          </button>
-        </form>
-
-        <p className="signup-now">
-          New here?
-          <a href="/signup" onClick={(e) => { e.preventDefault(); navigate('/signup'); }}>Sign up now</a>
-        </p>
+        </section>
       </div>
     </Page>
   );
 }
 
+/* Everything is scoped to Page, so the page styles itself and does not depend on
+   (or fight with) any global style from other pages. */
 const Page = styled.main`
-  --mx: 50%;
-  --my: 40%;
-  position: relative;
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 100px 20px 48px;
-  box-sizing: border-box;
-  overflow: hidden;
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  background: ${C.black};
   color: ${C.white};
   font-family: ${FONT};
-  isolation: isolate;
-  background:
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.7) 50%, rgba(0, 0, 0, 0.95) 100%),
-    url(${lopit}) center / cover no-repeat;
+  -webkit-font-smoothing: antialiased;
 
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background: radial-gradient(520px circle at var(--mx) var(--my), rgba(229, 9, 20, 0.22), transparent 65%);
-  }
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background: radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1.4px) 0 0 / 26px 26px;
-    -webkit-mask-image: radial-gradient(360px circle at var(--mx) var(--my), #000, transparent 70%);
-            mask-image: radial-gradient(360px circle at var(--mx) var(--my), #000, transparent 70%);
+  *, *::before, *::after { box-sizing: border-box; }
+
+  .split {
+    min-height: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
   }
 
-  .brand { position: absolute; top: 24px; left: clamp(20px, 4vw, 56px); z-index: 2; }
-  .brand img { height: 44px; width: auto; display: block; }
-
-  .card {
+  /* ---------- Left: photos ---------- */
+  .showcase {
+    --mx: 60%;
+    --my: 35%;
     position: relative;
-    width: 100%;
-    max-width: 440px;
-    padding: 40px 40px 36px;
-    border-radius: 20px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(8, 8, 8, 0.78);
-    backdrop-filter: blur(14px);
-    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 0 80px rgba(229, 9, 20, 0.14);
+    overflow: hidden;
+    min-height: 560px;
+    background: #060606;
+    isolation: isolate;
   }
-  /* glowing top edge, like the curve on the landing page */
-  .card::before {
+  .photo {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transition: opacity 1s ease;
+    z-index: 0;
+  }
+  .photo.on { opacity: 1; }
+  .shade {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background:
+      radial-gradient(480px circle at var(--mx) var(--my), rgba(229, 9, 20, 0.28), transparent 65%),
+      linear-gradient(to bottom, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0.12) 32%, rgba(0, 0, 0, 0.12) 68%, rgba(0, 0, 0, 0.8) 100%);
+  }
+  .brand { position: absolute; top: 28px; left: clamp(24px, 4vw, 56px); z-index: 2; }
+  .brand img { display: block; height: 44px; width: auto; }
+
+  .dots {
+    position: absolute;
+    left: clamp(24px, 4vw, 56px);
+    bottom: 32px;
+    z-index: 2;
+    display: flex;
+    gap: 8px;
+  }
+  .dots button {
+    width: 28px;
+    height: 6px;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.35);
+    cursor: pointer;
+    transition: background 0.2s ease, width 0.2s ease;
+  }
+  .dots button:hover { background: rgba(255, 255, 255, 0.6); }
+  .dots button.on { width: 44px; background: ${C.red}; }
+
+  /* ---------- Right: form ---------- */
+  .auth {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 40px clamp(20px, 4vw, 56px);
+    background: #0b0b0b;
+  }
+  /* glowing divider, like the curve on the landing page */
+  .auth::before {
     content: '';
     position: absolute;
-    inset: 0 24px auto 24px;
-    height: 2px;
-    border-radius: 2px;
-    background: linear-gradient(90deg, transparent, ${C.red} 25%, ${C.blue} 75%, transparent);
+    inset: 0 auto 0 0;
+    width: 2px;
+    background: linear-gradient(to bottom, transparent, ${C.red} 30%, ${C.blue} 70%, transparent);
   }
+  .mobile-brand { display: none; }
+
+  .card { width: 100%; max-width: 420px; }
 
   .tabs {
     display: grid;
     grid-template-columns: 1fr 1fr;
     padding: 4px;
-    margin-bottom: 28px;
+    margin-bottom: 32px;
     border-radius: 12px;
     background: #1a1a1a;
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -254,9 +340,11 @@ const Page = styled.main`
   .password-toggle:focus-visible,
   .help-link:focus-visible,
   .brand:focus-visible,
+  .mobile-brand:focus-visible,
+  .dots button:focus-visible,
   .signup-now a:focus-visible { outline: 3px solid ${C.white}; outline-offset: 3px; }
 
-  h1 { margin: 0 0 6px; font-size: 2.1rem; font-weight: 900; letter-spacing: -0.02em; }
+  h1 { margin: 0 0 6px; font-size: 2.1rem; font-weight: 900; letter-spacing: -0.02em; line-height: 1.15; }
   .lede { margin: 0 0 24px; color: ${C.gray}; font-size: 1.02rem; }
 
   .error-message {
@@ -280,7 +368,6 @@ const Page = styled.main`
     color: ${C.white};
     font: 400 1rem ${FONT};
     transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
-    box-sizing: border-box;
   }
   .field input.has-toggle { padding-right: 54px; }
   .field input:focus {
@@ -358,12 +445,23 @@ const Page = styled.main`
   .signup-now a { margin-left: 6px; color: ${C.white}; font-weight: 600; text-decoration: none; }
   .signup-now a:hover { text-decoration: underline; }
 
+  /* ---------- Responsive ---------- */
+  @media (max-width: 960px) {
+    .split { grid-template-columns: 1fr; }
+    .showcase { display: none; }
+    .auth::before {
+      inset: 0 0 auto 0;
+      width: auto;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, ${C.red} 25%, ${C.blue} 75%, transparent);
+    }
+    .mobile-brand { display: block; margin-bottom: 28px; }
+    .mobile-brand img { display: block; height: 40px; width: auto; }
+  }
   @media (max-width: 480px) {
-    padding-top: 90px;
-    .card { padding: 30px 22px 28px; }
     h1 { font-size: 1.7rem; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .field label, .signin-button { transition: none; }
+    .photo, .field label, .signin-button, .dots button { transition: none; }
   }
 `;
