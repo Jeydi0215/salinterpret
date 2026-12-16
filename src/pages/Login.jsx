@@ -8,10 +8,10 @@ import lopit from '../assets/lopit.png';
 
 const db = getFirestore();
 
-/* Background photos. Add more imports here to get a crossfading slideshow;
-   with a single photo it just fills the screen. */
+/* The photo section (left half of the card). Add more imports here to get a
+   crossfading slideshow; with a single photo it just fills the panel. */
 const PHOTOS = [
-  { src: lopit, alt: '' },
+  { src: lopit, alt: 'People communicating with sign language' },
 ];
 
 /* ---------- Tokens (same as the landing page) ---------- */
@@ -25,16 +25,21 @@ const C = {
 };
 const FONT = "'Figtree', 'Segoe UI', Helvetica, Arial, sans-serif";
 
-/* Page spotlight and card-edge glow follow the cursor */
+/* Page spotlight follows the cursor */
 const trackPage = (e) => {
   const r = e.currentTarget.getBoundingClientRect();
   e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
   e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
 };
+/* Card edge glow + photo parallax follow the cursor */
 const trackCard = (e) => {
   const r = e.currentTarget.getBoundingClientRect();
-  e.currentTarget.style.setProperty('--cx', `${e.clientX - r.left}px`);
-  e.currentTarget.style.setProperty('--cy', `${e.clientY - r.top}px`);
+  const x = e.clientX - r.left;
+  const y = e.clientY - r.top;
+  e.currentTarget.style.setProperty('--cx', `${x}px`);
+  e.currentTarget.style.setProperty('--cy', `${y}px`);
+  e.currentTarget.style.setProperty('--px', ((x / r.width) * 2 - 1).toFixed(3));
+  e.currentTarget.style.setProperty('--py', ((y / r.height) * 2 - 1).toFixed(3));
 };
 
 export default function Login() {
@@ -55,7 +60,7 @@ export default function Login() {
     document.head.appendChild(link);
   }, []);
 
-  // Background slideshow (only when there is more than one photo)
+  // Photo slideshow (only when there is more than one photo)
   useEffect(() => {
     if (PHOTOS.length < 2) return undefined;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
@@ -115,104 +120,115 @@ export default function Login() {
       {/* Plain <style> tag: applies the moment the page mounts, no style-injection timing involved */}
       <style>{css}</style>
 
-      <div className="sl-bg" aria-hidden="true">
-        {PHOTOS.map((p, i) => (
-          <img key={i} src={p.src} alt={p.alt} className={`sl-photo${i === slide ? ' on' : ''}`} />
-        ))}
-        <div className="sl-shade" />
-      </div>
+      <div className="sl-glow" aria-hidden="true" />
 
       <div className="sl-stage">
+        {/* One floating card, two halves */}
         <div className="sl-card" onMouseMove={trackCard}>
-          <a href="/" className="sl-brand" aria-label="Salinterpret home" onClick={goHome}>
-            <img src={logo} alt="Salinterpret" />
-          </a>
+          {/* Half 1: logo + photos */}
+          <section className="sl-media">
+            {PHOTOS.map((p, i) => (
+              <img key={i} src={p.src} alt={p.alt} className={`sl-photo${i === slide ? ' on' : ''}`} />
+            ))}
+            <div className="sl-shade" aria-hidden="true" />
 
-          <nav className="sl-tabs" aria-label="Account">
-            <span aria-current="page">Sign in</span>
-            <a href="/signup" onClick={goSignup}>Sign up</a>
-          </nav>
+            <a href="/" className="sl-brand" aria-label="Salinterpret home" onClick={goHome}>
+              <img src={logo} alt="Salinterpret" />
+            </a>
 
-          <h1 className="sl-title">Welcome back</h1>
-          <p className="sl-lede">Sign in to start interpreting.</p>
+            {PHOTOS.length > 1 && (
+              <div className="sl-dots" role="group" aria-label="Choose photo">
+                {PHOTOS.map((p, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    className={i === slide ? 'on' : ''}
+                    aria-label={`Show photo ${i + 1}`}
+                    aria-pressed={i === slide}
+                    onClick={() => setSlide(i)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
 
-          {error && <div className="sl-error" role="alert">{error}</div>}
+          {/* Half 2: sign in / sign up */}
+          <section className="sl-form">
+            <a href="/" className="sl-mobile-brand" aria-label="Salinterpret home" onClick={goHome}>
+              <img src={logo} alt="Salinterpret" />
+            </a>
 
-          <form onSubmit={handleLogIn} noValidate>
-            <div className="sl-field">
-              <input
-                id="sl-email"
-                type="email"
-                name="email"
-                placeholder=" "
-                autoComplete="email"
-                value={formValues.email}
-                onChange={handleChange}
-              />
-              <label htmlFor="sl-email">Email address</label>
-            </div>
+            <nav className="sl-tabs" aria-label="Account">
+              <span aria-current="page">Sign in</span>
+              <a href="/signup" onClick={goSignup}>Sign up</a>
+            </nav>
 
-            <div className="sl-field">
-              <input
-                id="sl-password"
-                type={showPassword ? 'text' : 'password'}
-                name="password"
-                placeholder=" "
-                autoComplete="current-password"
-                value={formValues.password}
-                onChange={handleChange}
-                className="has-toggle"
-              />
-              <label htmlFor="sl-password">Password</label>
-              <button
-                type="button"
-                className="sl-toggle"
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                aria-pressed={showPassword}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                  <circle cx="12" cy="12" r="3" />
-                  {showPassword && <line x1="1" y1="1" x2="23" y2="23" />}
-                </svg>
+            <h1 className="sl-title">Welcome back</h1>
+            <p className="sl-lede">Sign in to start interpreting.</p>
+
+            {error && <div className="sl-error" role="alert">{error}</div>}
+
+            <form onSubmit={handleLogIn} noValidate>
+              <div className="sl-field">
+                <input
+                  id="sl-email"
+                  type="email"
+                  name="email"
+                  placeholder=" "
+                  autoComplete="email"
+                  value={formValues.email}
+                  onChange={handleChange}
+                />
+                <label htmlFor="sl-email">Email address</label>
+              </div>
+
+              <div className="sl-field">
+                <input
+                  id="sl-password"
+                  type={showPassword ? 'text' : 'password'}
+                  name="password"
+                  placeholder=" "
+                  autoComplete="current-password"
+                  value={formValues.password}
+                  onChange={handleChange}
+                  className="has-toggle"
+                />
+                <label htmlFor="sl-password">Password</label>
+                <button
+                  type="button"
+                  className="sl-toggle"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                    <circle cx="12" cy="12" r="3" />
+                    {showPassword && <line x1="1" y1="1" x2="23" y2="23" />}
+                  </svg>
+                </button>
+              </div>
+
+              <div className="sl-footer">
+                <label className="sl-remember" htmlFor="sl-remember">
+                  <input type="checkbox" id="sl-remember" />
+                  <span>Remember me</span>
+                </label>
+                <a href="mailto:salinterpretasl@gmail.com" className="sl-help">Need help?</a>
+              </div>
+
+              <button className="sl-submit" type="submit" disabled={loading}>
+                {loading ? 'Signing in...' : 'Sign in'}
               </button>
-            </div>
+            </form>
 
-            <div className="sl-footer">
-              <label className="sl-remember" htmlFor="sl-remember">
-                <input type="checkbox" id="sl-remember" />
-                <span>Remember me</span>
-              </label>
-              <a href="mailto:salinterpretasl@gmail.com" className="sl-help">Need help?</a>
-            </div>
-
-            <button className="sl-submit" type="submit" disabled={loading}>
-              {loading ? 'Signing in...' : 'Sign in'}
-            </button>
-          </form>
-
-          <p className="sl-signup">
-            New here?
-            <a href="/signup" onClick={goSignup}>Sign up now</a>
-          </p>
+            <p className="sl-signup">
+              New here?
+              <a href="/signup" onClick={goSignup}>Sign up now</a>
+            </p>
+          </section>
         </div>
       </div>
-
-      {PHOTOS.length > 1 && (
-        <div className="sl-dots" role="group" aria-label="Choose background photo">
-          {PHOTOS.map((p, i) => (
-            <button
-              key={i}
-              type="button"
-              className={i === slide ? 'on' : ''}
-              aria-label={`Show photo ${i + 1}`}
-              aria-pressed={i === slide}
-              onClick={() => setSlide(i)}
-            />
-          ))}
-        </div>
-      )}
     </main>
   );
 }
@@ -234,59 +250,93 @@ const css = `
 }
 .sl-page *, .sl-page *::before, .sl-page *::after { box-sizing: border-box; }
 
-/* ---------- Background photo(s) ---------- */
-.sl-bg { position: fixed; inset: 0; z-index: 0; background: #060606; }
-.sl-photo {
-  position: absolute; inset: 0; width: 100%; height: 100%;
-  object-fit: cover; opacity: 0; transition: opacity 1s ease;
-}
-.sl-photo.on { opacity: 1; }
-.sl-shade {
-  position: absolute; inset: 0;
+/* page backdrop: soft glows + dotted grid revealed around the cursor */
+.sl-glow {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
   background:
-    radial-gradient(520px circle at var(--mx) var(--my), rgba(229, 9, 20, 0.24), transparent 65%),
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.62) 50%, rgba(0, 0, 0, 0.92) 100%);
+    radial-gradient(520px circle at var(--mx) var(--my), rgba(229, 9, 20, 0.2), transparent 65%),
+    radial-gradient(900px 520px at 100% 0%, rgba(64, 97, 231, 0.16), transparent 60%),
+    radial-gradient(800px 500px at 0% 100%, rgba(229, 9, 20, 0.12), transparent 60%),
+    #050505;
 }
-.sl-shade::after {
+.sl-glow::after {
   content: ''; position: absolute; inset: 0;
   background: radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1.4px) 0 0 / 26px 26px;
-  -webkit-mask-image: radial-gradient(360px circle at var(--mx) var(--my), #000, transparent 70%);
-          mask-image: radial-gradient(360px circle at var(--mx) var(--my), #000, transparent 70%);
+  -webkit-mask-image: radial-gradient(380px circle at var(--mx) var(--my), #000, transparent 70%);
+          mask-image: radial-gradient(380px circle at var(--mx) var(--my), #000, transparent 70%);
 }
 
-/* ---------- Centered floating card ---------- */
+/* ---------- Floating card with two halves ---------- */
 .sl-stage {
   position: relative; z-index: 1;
   min-height: 100%;
   display: flex; align-items: center; justify-content: center;
-  padding: 40px 20px;
+  padding: 32px 20px;
 }
 .sl-card {
-  --cx: 50%;
-  --cy: 0%;
+  --cx: 50%; --cy: 0%; --px: 0; --py: 0;
   position: relative;
   width: 100%;
-  max-width: 440px;
-  padding: 36px 40px 34px;
-  border-radius: 24px;
-  background: rgba(10, 10, 10, 0.8);
-  -webkit-backdrop-filter: blur(16px);
-          backdrop-filter: blur(16px);
+  max-width: 1000px;
+  min-height: 620px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  overflow: hidden;
+  border-radius: 28px;
+  background: #0b0b0b;
   border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 40px 90px rgba(0, 0, 0, 0.65), 0 0 90px rgba(229, 9, 20, 0.16);
+  box-shadow: 0 40px 100px rgba(0, 0, 0, 0.7), 0 0 100px rgba(229, 9, 20, 0.16);
 }
 /* edge glow that follows the cursor */
-.sl-card::before {
-  content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none;
-  background: radial-gradient(280px circle at var(--cx) var(--cy), rgba(229, 9, 20, 0.9), rgba(64, 97, 231, 0.35) 45%, transparent 70%);
+.sl-card::after {
+  content: ''; position: absolute; inset: 0; z-index: 3; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: radial-gradient(300px circle at var(--cx) var(--cy), rgba(229, 9, 20, 0.9), rgba(64, 97, 231, 0.35) 45%, transparent 70%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
           mask-composite: exclude;
-  opacity: 0.85;
 }
 
-.sl-brand { display: block; width: fit-content; margin: 0 auto 26px; border-radius: 6px; }
+/* ---------- Half 1: logo + photos ---------- */
+.sl-media { position: relative; overflow: hidden; min-height: 320px; background: #060606; isolation: isolate; }
+.sl-photo {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; opacity: 0;
+  transform: scale(1.08) translate3d(calc(var(--px) * -10px), calc(var(--py) * -10px), 0);
+  transition: opacity 1s ease, transform 0.35s ease-out;
+}
+.sl-photo.on { opacity: 1; }
+.sl-shade {
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(360px circle at var(--cx) var(--cy), rgba(229, 9, 20, 0.28), transparent 65%),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.1) 32%, rgba(0, 0, 0, 0.1) 70%, rgba(0, 0, 0, 0.8) 100%);
+}
+.sl-brand { position: absolute; top: 30px; left: 32px; z-index: 2; border-radius: 6px; }
 .sl-brand img { display: block; height: 44px; width: auto; }
+
+.sl-dots { position: absolute; left: 32px; bottom: 28px; z-index: 2; display: flex; gap: 8px; }
+.sl-dots button {
+  width: 28px; height: 6px; padding: 0; border: 0; border-radius: 3px;
+  background: rgba(255, 255, 255, 0.35); cursor: pointer;
+  transition: background 0.2s ease, width 0.2s ease;
+}
+.sl-dots button:hover { background: rgba(255, 255, 255, 0.6); }
+.sl-dots button.on { width: 44px; background: ${C.red}; }
+
+/* ---------- Half 2: form ---------- */
+.sl-form {
+  position: relative;
+  display: flex; flex-direction: column; justify-content: center;
+  padding: 44px clamp(24px, 5vw, 52px);
+  background: linear-gradient(180deg, #101010, #0a0a0a);
+}
+/* glowing divider between the halves, like the curve on the landing page */
+.sl-form::before {
+  content: ''; position: absolute; inset: 0 auto 0 0; width: 2px;
+  background: linear-gradient(to bottom, transparent, ${C.red} 30%, ${C.blue} 70%, transparent);
+}
+.sl-mobile-brand { display: none; width: fit-content; margin-bottom: 24px; border-radius: 6px; }
+.sl-mobile-brand img { display: block; height: 40px; width: auto; }
 
 .sl-tabs {
   display: grid; grid-template-columns: 1fr 1fr;
@@ -367,24 +417,23 @@ const css = `
 .sl-signup a:hover { text-decoration: underline; }
 
 .sl-tabs a:focus-visible, .sl-submit:focus-visible, .sl-toggle:focus-visible,
-.sl-help:focus-visible, .sl-brand:focus-visible, .sl-dots button:focus-visible,
-.sl-signup a:focus-visible { outline: 3px solid ${C.white}; outline-offset: 3px; }
+.sl-help:focus-visible, .sl-brand:focus-visible, .sl-mobile-brand:focus-visible,
+.sl-dots button:focus-visible, .sl-signup a:focus-visible { outline: 3px solid ${C.white}; outline-offset: 3px; }
 
-/* ---------- Slideshow dots ---------- */
-.sl-dots { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 2; display: flex; gap: 8px; }
-.sl-dots button {
-  width: 28px; height: 6px; padding: 0; border: 0; border-radius: 3px;
-  background: rgba(255, 255, 255, 0.35); cursor: pointer;
-  transition: background 0.2s ease, width 0.2s ease;
+/* ---------- Responsive ---------- */
+@media (max-width: 860px) {
+  .sl-card { grid-template-columns: 1fr; max-width: 460px; min-height: 0; }
+  .sl-media { display: none; }
+  .sl-form { padding: 32px 24px 30px; }
+  .sl-form::before { inset: 0 0 auto 0; width: auto; height: 2px; background: linear-gradient(90deg, transparent, ${C.red} 25%, ${C.blue} 75%, transparent); }
+  .sl-mobile-brand { display: block; }
 }
-.sl-dots button:hover { background: rgba(255, 255, 255, 0.6); }
-.sl-dots button.on { width: 44px; background: ${C.red}; }
-
 @media (max-width: 480px) {
-  .sl-card { padding: 28px 22px 26px; border-radius: 20px; }
+  .sl-card { border-radius: 22px; }
   .sl-title { font-size: 1.7rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sl-photo, .sl-field label, .sl-submit, .sl-dots button { transition: none; }
+  .sl-photo { transform: scale(1.08); }
 }
 `;
