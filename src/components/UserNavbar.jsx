@@ -3,80 +3,77 @@ import styled from 'styled-components';
 import logo from '../assets/logo.png';
 import { FaPowerOff, FaHome, FaBook, FaComment, FaSpellCheck } from 'react-icons/fa';
 import { firebaseAuth } from '../utils/firebase-config';
-import { onAuthStateChanged, signOut } from "firebase/auth";
-import { Link, useNavigate, useLocation } from "react-router-dom";
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+
+/* ---------- Tokens (same family as the other pages) ---------- */
+const C = {
+  bg: '#0b0b0b',
+  red: '#E50914',
+  redHover: '#f6121d',
+  white: '#FFFFFF',
+  gray: '#B3B3B3',
+  dim: '#8c8c8c',
+  border: 'rgba(255, 255, 255, 0.1)',
+};
+const FONT = "'Figtree', 'Segoe UI', Helvetica, Arial, sans-serif";
 
 export default function Navbar({ isScrolled }) {
   const [isMobile, setIsMobile] = useState(false);
-  const [isOpen, setIsOpen] = useState(false);
-  
+
   const links = [
-    { 
-      name: 'Home', 
-      link: '/UserMain',
-      icon: <FaHome />
-    },
-    { 
-      name: 'Courses', 
-      link: '/Courses',
-      icon: <FaBook />
-    },
-    { 
-      name: 'Words', 
-      link: '/Translation',
-      icon: <FaComment />
-    },
-    { 
-      name: 'Letters', 
-      link: '/TranslationLetters',
-      icon: <FaSpellCheck />
-    }
+    { name: 'Home', link: '/UserMain', icon: <FaHome /> },
+    { name: 'Courses', link: '/Courses', icon: <FaBook /> },
+    { name: 'Words', link: '/Translation', icon: <FaComment /> },
+    { name: 'Letters', link: '/TranslationLetters', icon: <FaSpellCheck /> },
   ];
 
   const navigate = useNavigate();
   const location = useLocation();
 
   useEffect(() => {
-    const handleResize = () => {
-      setIsMobile(window.innerWidth <= 768);
-    };
-
+    const handleResize = () => setIsMobile(window.innerWidth <= 768);
     handleResize();
     window.addEventListener('resize', handleResize);
-
-    return () => {
-      window.removeEventListener('resize', handleResize);
-    };
+    return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  onAuthStateChanged(firebaseAuth, (currentUser) => {
-    if (!currentUser) navigate("/login");
-  });
+  // Redirect to login when signed out (subscribed once, and cleaned up on unmount)
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(firebaseAuth, (currentUser) => {
+      if (!currentUser) navigate('/login');
+    });
+    return unsubscribe;
+  }, [navigate]);
 
-  const isLinkActive = (link) => {
-    return location.pathname === link;
-  };
+  const isLinkActive = (link) => location.pathname === link;
 
   if (isMobile) {
     return (
       <>
-        {/* Top Header for Mobile */}
+        {/* Top header (mobile) */}
         <MobileTopHeader>
-          <div className="brand">
-            <img src={logo} alt="logo" />
-          </div>
-          <button className="logout-btn" onClick={() => signOut(firebaseAuth)}>
+          <Link to="/UserMain" className="brand" aria-label="Home">
+            <img src={logo} alt="Salinterpret" />
+          </Link>
+          <button
+            type="button"
+            className="logout-btn"
+            onClick={() => signOut(firebaseAuth)}
+            aria-label="Sign out"
+          >
             <FaPowerOff />
           </button>
         </MobileTopHeader>
 
-        {/* Bottom Navigation for Mobile */}
-        <MobileBottomNav>
+        {/* Bottom navigation (mobile) */}
+        <MobileBottomNav aria-label="Main">
           {links.map(({ name, link, icon }) => (
             <Link
               key={name}
               to={link}
               className={`nav-item ${isLinkActive(link) ? 'active' : ''}`}
+              aria-current={isLinkActive(link) ? 'page' : undefined}
             >
               <div className="icon">{icon}</div>
               <span className="label">{name}</span>
@@ -87,20 +84,21 @@ export default function Navbar({ isScrolled }) {
     );
   }
 
-  // Desktop Navigation (unchanged)
+  // Desktop navigation
   return (
     <Container>
-      <nav className={`flex ${isScrolled ? 'scrolled' : ''}`}>
-        <div className="left flex a-center">
-          <div className="brand flex a-center j-center">
-            <img src={logo} alt="logo" />
-          </div>
-          <ul className="links flex">
+      <nav className={isScrolled ? 'scrolled' : ''} aria-label="Main">
+        <div className="left">
+          <Link to="/UserMain" className="brand" aria-label="Home">
+            <img src={logo} alt="Salinterpret" />
+          </Link>
+          <ul className="links">
             {links.map(({ name, link }) => (
               <li key={name}>
                 <Link
                   to={link}
                   className={isLinkActive(link) ? 'active' : ''}
+                  aria-current={isLinkActive(link) ? 'page' : undefined}
                 >
                   {name === 'Words' ? 'TranslateWords' : name === 'Letters' ? 'TranslateLetters' : name}
                 </Link>
@@ -108,8 +106,14 @@ export default function Navbar({ isScrolled }) {
             ))}
           </ul>
         </div>
-        <div className="right flex a-center">
-          <button onClick={() => signOut(firebaseAuth)}>
+        <div className="right">
+          <button
+            type="button"
+            className="logout"
+            onClick={() => signOut(firebaseAuth)}
+            aria-label="Sign out"
+            title="Sign out"
+          >
             <FaPowerOff />
           </button>
         </div>
@@ -118,269 +122,258 @@ export default function Navbar({ isScrolled }) {
   );
 }
 
+/* ---------- Mobile ---------- */
 const MobileTopHeader = styled.div`
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   height: 4rem;
-  background: rgba(0, 0, 0, 0.95);
-  backdrop-filter: blur(20px);
-  border-bottom: 1px solid rgba(67, 191, 219, 0.2);
+  padding: 0 1rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 1rem;
   z-index: 1000;
+  font-family: ${FONT};
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.92), rgba(0, 0, 0, 0.55));
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid ${C.border};
 
   .brand {
-    img {
-      height: 2.5rem;
-    }
+    display: flex;
+    border-radius: 6px;
+    img { display: block; height: 2.5rem; width: auto; }
   }
 
   .logout-btn {
-    background: rgba(243, 66, 66, 0.1);
-    border: 1px solid rgba(243, 66, 66, 0.3);
-    border-radius: 8px;
-    padding: 0.5rem;
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid ${C.border};
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.06);
+    color: ${C.gray};
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 
-    &:hover {
-      background: rgba(243, 66, 66, 0.2);
-      transform: scale(1.05);
-    }
+    svg { font-size: 1rem; }
 
-    svg {
-      color: #f34242;
-      font-size: 1.1rem;
+    &:hover, &:active {
+      background: ${C.red};
+      border-color: ${C.red};
+      color: ${C.white};
     }
+  }
+
+  .brand:focus-visible, .logout-btn:focus-visible {
+    outline: 3px solid ${C.white};
+    outline-offset: 2px;
   }
 `;
 
-const MobileBottomNav = styled.div`
+const MobileBottomNav = styled.nav`
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
-  height: 4.5rem;
-  background: rgba(0, 0, 0, 0.95);
-  backdrop-filter: blur(20px);
-  border-top: 1px solid rgba(67, 191, 219, 0.2);
+  height: calc(4.4rem + env(safe-area-inset-bottom, 0px));
+  padding: 0 0.5rem env(safe-area-inset-bottom, 0px);
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-around;
-  padding: 0 0.5rem;
   z-index: 1000;
+  font-family: ${FONT};
+  background: rgba(11, 11, 11, 0.96);
+  backdrop-filter: blur(18px);
+  border-top: 1px solid ${C.border};
 
   .nav-item {
+    position: relative;
+    flex: 1;
+    max-width: 6rem;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 0.5rem;
-    border-radius: 12px;
+    gap: 0.25rem;
     text-decoration: none;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    min-width: 4rem;
-    position: relative;
+    color: ${C.dim};
+    transition: color 0.2s ease;
 
-    .icon {
-      font-size: 1.2rem;
-      color: #a1a1aa;
-      transition: all 0.3s ease;
-      margin-bottom: 0.25rem;
-    }
+    .icon { font-size: 1.25rem; display: flex; transition: transform 0.2s ease; }
+    .label { font-size: 0.7rem; font-weight: 600; }
 
-    .label {
-      font-size: 0.7rem;
-      color: #a1a1aa;
-      font-weight: 500;
-      transition: all 0.3s ease;
-    }
-
-    &:hover:not(.active) {
-      background: rgba(67, 191, 219, 0.1);
-      transform: translateY(-2px);
-
-      .icon, .label {
-        color: #ffffff;
-      }
-    }
+    &:hover { color: ${C.white}; }
 
     &.active {
-      background: linear-gradient(135deg, #43BFDB 0%, #0ea5e9 100%);
-      transform: translateY(-4px);
-      box-shadow: 0 8px 20px rgba(67, 191, 219, 0.4);
+      color: ${C.white};
 
-      .icon, .label {
-        color: #ffffff;
-      }
+      .icon { transform: translateY(-1px) scale(1.08); }
 
       &::before {
         content: '';
         position: absolute;
-        top: -2px;
+        top: 0;
         left: 50%;
         transform: translateX(-50%);
-        width: 20px;
+        width: 28px;
         height: 3px;
-        background: #ffffff;
-        border-radius: 2px;
-        animation: glow 2s infinite;
+        border-radius: 0 0 3px 3px;
+        background: ${C.red};
+        box-shadow: 0 0 12px rgba(229, 9, 20, 0.8);
       }
     }
 
-    @media screen and (max-width: 480px) {
-      min-width: 3.5rem;
-      padding: 0.4rem;
-
-      .icon {
-        font-size: 1.1rem;
-        margin-bottom: 0.2rem;
-      }
-
-      .label {
-        font-size: 0.65rem;
-      }
+    &:focus-visible {
+      outline: 3px solid ${C.white};
+      outline-offset: -3px;
+      border-radius: 10px;
     }
   }
 
-  @keyframes glow {
-    0%, 100% {
-      opacity: 0.8;
-      box-shadow: 0 0 5px rgba(255, 255, 255, 0.5);
-    }
-    50% {
-      opacity: 1;
-      box-shadow: 0 0 15px rgba(255, 255, 255, 0.8);
-    }
+  @media screen and (max-width: 480px) {
+    .nav-item .label { font-size: 0.65rem; }
   }
 `;
 
+/* ---------- Desktop ---------- */
 const Container = styled.div`
-  .scrolled {
-    background-color: black;
-  }
+  font-family: ${FONT};
+
   nav {
-    position: sticky;
-    top: 0;
-    height: 6.5rem;
-    width: 100%;
-    justify-content: space-between;
     position: fixed;
     top: 0;
     left: 0;
-    z-index: 2;
+    z-index: 50;
+    width: 100%;
+    height: 6.5rem;
     padding: 0 4rem;
+    display: flex;
     align-items: center;
-    transition: 0.3s ease-in-out;
+    justify-content: space-between;
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.55) 55%, transparent 100%);
+    border-bottom: 1px solid transparent;
+    transition: background 0.35s ease, height 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
+
+    &.scrolled {
+      height: 5rem;
+      background: ${C.bg};
+      border-bottom-color: ${C.border};
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+    }
 
     .left {
-      gap: 2rem;
+      display: flex;
+      align-items: center;
+      gap: 2.5rem;
+
       .brand {
-        img {
-          height: 4rem;
-        }
+        display: flex;
+        border-radius: 6px;
+        img { display: block; height: 3.6rem; width: auto; transition: height 0.35s ease; }
       }
+
       .links {
-        list-style-type: none;
-        gap: 1rem;
-        li {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+
+        a {
           position: relative;
-          z-index: 1;
-          
-          a {
-            color: #a1a1aa;
-            text-decoration: none;
-            padding: 0.75rem 1.5rem;
-            border-radius: 50px;
-            font-weight: 500;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-            position: relative;
-            overflow: hidden;
-            display: block;
-            z-index: 2;
-            
-            &::before {
-              content: '';
-              position: absolute;
-              top: 0;
-              left: -100%;
-              width: 100%;
-              height: 100%;
-              background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
-              transition: left 0.5s ease;
-              z-index: -1;
-            }
+          display: block;
+          padding: 0.6rem 1rem;
+          border-radius: 8px;
+          color: ${C.gray};
+          text-decoration: none;
+          font-size: 0.97rem;
+          font-weight: 600;
+          transition: color 0.2s ease, background 0.2s ease;
 
-            &:hover {
-              color: #ffffff;
-              background: rgba(67, 191, 219, 0.1);
-              transform: translateY(-2px);
-              box-shadow: 0 4px 15px rgba(67, 191, 219, 0.15);
-              z-index: 3;
-              
-              &::before {
-                left: 100%;
-              }
-            }
+          /* red underline that grows in, like a selected tab */
+          &::after {
+            content: '';
+            position: absolute;
+            left: 1rem;
+            right: 1rem;
+            bottom: 0.2rem;
+            height: 3px;
+            border-radius: 3px;
+            background: ${C.red};
+            box-shadow: 0 0 10px rgba(229, 9, 20, 0.7);
+            transform: scaleX(0);
+            transform-origin: left;
+            transition: transform 0.25s ease;
+          }
 
-            &.active {
-              color: #ffffff;
-              background: linear-gradient(135deg, #43BFDB 0%, #0ea5e9 100%);
-              box-shadow: 0 4px 15px rgba(67, 191, 219, 0.25);
-              transform: translateY(-1px);
-              z-index: 3;
-              
-              &::after {
-                content: '';
-                position: absolute;
-                top: 50%;
-                right: 12px;
-                width: 6px;
-                height: 6px;
-                background: rgba(255, 255, 255, 0.8);
-                border-radius: 50%;
-                transform: translateY(-50%);
-                animation: pulse 2s infinite;
-                z-index: 1;
-              }
-            }
+          &:hover {
+            color: ${C.white};
+            background: rgba(255, 255, 255, 0.07);
+          }
+
+          &.active {
+            color: ${C.white};
+            font-weight: 800;
+            &::after { transform: scaleX(1); }
+          }
+
+          &:focus-visible {
+            outline: 3px solid ${C.white};
+            outline-offset: 2px;
           }
         }
       }
     }
+
+    &.scrolled .left .brand img { height: 3rem; }
+
     .right {
+      display: flex;
+      align-items: center;
       gap: 1rem;
-      button {
-        background-color: transparent;
-        border: none;
+
+      .logout {
+        width: 42px;
+        height: 42px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid ${C.border};
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.06);
+        color: ${C.gray};
         cursor: pointer;
-        &:focus {
-          outline: none;
+        transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+
+        svg { font-size: 1.05rem; }
+
+        &:hover {
+          background: ${C.red};
+          border-color: ${C.red};
+          color: ${C.white};
+          transform: scale(1.06);
+          box-shadow: 0 8px 20px rgba(229, 9, 20, 0.4);
         }
-        svg {
-          color: #f34242;
-          font-size: 1.2rem;
+
+        &:focus-visible {
+          outline: 3px solid ${C.white};
+          outline-offset: 3px;
         }
       }
     }
   }
 
-  @keyframes pulse {
-    0%, 100% {
-      opacity: 0.8;
-      transform: translateY(-50%) scale(1);
-    }
-    50% {
-      opacity: 1;
-      transform: translateY(-50%) scale(1.2);
-    }
+  @media screen and (max-width: 1024px) {
+    nav { padding: 0 2rem; }
+    nav .left { gap: 1.25rem; }
+    nav .left .links a { padding: 0.55rem 0.7rem; font-size: 0.9rem; }
   }
 
   @media screen and (max-width: 768px) {
-    display: none; /* Hide desktop nav on mobile */
+    display: none; /* mobile uses the top and bottom bars */
   }
 `;
