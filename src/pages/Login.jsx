@@ -369,8 +369,8 @@ const css = `
 .sl-bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: #050505; }
 .sl-bg img {
   width: 100%; height: 100%; object-fit: cover;
-  filter: blur(8px) saturate(1.1);
-  transform: scale(1.1);
+  filter: blur(2px) saturate(1.15);
+  transform: scale(1.05);
 }
 
 .sl-glow {
@@ -379,7 +379,7 @@ const css = `
     radial-gradient(520px circle at var(--mx) var(--my), rgba(229, 9, 20, 0.22), transparent 65%),
     radial-gradient(900px 520px at 100% 0%, rgba(64, 97, 231, 0.18), transparent 60%),
     radial-gradient(800px 500px at 0% 100%, rgba(229, 9, 20, 0.14), transparent 60%),
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.8) 0%, rgba(0, 0, 0, 0.62) 50%, rgba(0, 0, 0, 0.9) 100%);
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0.28) 50%, rgba(0, 0, 0, 0.6) 100%);
 }
 .sl-glow::after {
   content: ''; position: absolute; inset: 0;
