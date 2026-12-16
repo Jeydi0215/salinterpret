@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { getStorage, ref, listAll, getDownloadURL, getMetadata } from 'firebase/storage';
+import { listMedia } from '../utils/supabaseVideos';
 import UserNavbar from '../components/UserNavbar';
 import styled, { keyframes } from 'styled-components';
 import background from '../assets/login.jpg';
@@ -36,7 +36,6 @@ const Main = () => {
   const [error, setError] = useState(null);
 
   const navigate = useNavigate();
-  const storage = getStorage();
 
   // Load the font once
   useEffect(() => {
@@ -55,36 +54,15 @@ const Main = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Fetch media items from Firebase
+  // Fetch videos: metadata from Firestore, files hosted on Supabase
   useEffect(() => {
     const fetchMediaItems = async () => {
       setIsLoading(true);
       setError(null);
 
       try {
-        const mediaRef = ref(storage, 'easy');
-        const mediaList = await listAll(mediaRef);
-
-        const itemPromises = mediaList.items.map(async (item) => {
-          try {
-            const url = await getDownloadURL(item);
-            const metadata = await getMetadata(item);
-            const customData = metadata.customMetadata || {};
-
-            return {
-              id: item.name,
-              url,
-              title: customData.title || item.name,
-              timestamp: metadata.timeCreated,
-            };
-          } catch (err) {
-            console.error('Error fetching item:', err);
-            return null;
-          }
-        });
-
-        const results = await Promise.all(itemPromises);
-        setMediaItems(results.filter((item) => item !== null));
+        const items = await listMedia('easy');
+        setMediaItems(items);
       } catch (err) {
         console.error('Error fetching media items:', err);
         setError('Failed to load videos. Please try again later.');
@@ -94,7 +72,7 @@ const Main = () => {
     };
 
     fetchMediaItems();
-  }, [storage]);
+  }, []);
 
   // Video player functions
   const playVideo = (url, title) => {
