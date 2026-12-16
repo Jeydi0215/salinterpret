@@ -6,20 +6,8 @@ import { useNavigate } from 'react-router-dom';
 import { getFirestore, doc, getDoc } from 'firebase/firestore';
 import logo from '../assets/logo.png';
 import lopit from '../assets/lopit.png';
-import Hacker from '../assets/Dimalanta.jpg';
-import Hipster from '../assets/Acar.jpg';
-import Member from '../assets/Mamangun.jpg';
 
 const db = getFirestore();
-
-/* The photo section. Swap these for any images you like.
-   The first one is shown wide, the next three are shown as small tiles. */
-const PHOTOS = [
-  { src: lopit, alt: 'People signing and talking together' },
-  { src: Hacker, alt: 'Salinterpret team member' },
-  { src: Hipster, alt: 'Salinterpret team member' },
-  { src: Member, alt: 'Salinterpret team member' },
-];
 
 /* ---------- Tokens (same as the landing page) ---------- */
 const C = {
@@ -28,8 +16,6 @@ const C = {
   white: '#FFFFFF',
   gray: '#B3B3B3',
   dim: '#737373',
-  panel: '#2D2D2D',
-  green: '#46D369',
   blue: '#4061E7',
 };
 const FONT = "'Figtree', 'Segoe UI', Helvetica, Arial, sans-serif";
@@ -39,15 +25,11 @@ const GlobalStyle = createGlobalStyle`
   body { margin: 0; background: ${C.black}; font-family: ${FONT}; -webkit-font-smoothing: antialiased; }
 `;
 
-/* Cursor tracking for the spotlight and the photo parallax */
+/* Red spotlight that follows the cursor */
 const trackPointer = (e) => {
   const r = e.currentTarget.getBoundingClientRect();
-  const x = e.clientX - r.left;
-  const y = e.clientY - r.top;
-  e.currentTarget.style.setProperty('--mx', `${x}px`);
-  e.currentTarget.style.setProperty('--my', `${y}px`);
-  e.currentTarget.style.setProperty('--px', ((x / r.width) * 2 - 1).toFixed(3));
-  e.currentTarget.style.setProperty('--py', ((y / r.height) * 2 - 1).toFixed(3));
+  e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
+  e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
 };
 
 export default function Login() {
@@ -102,142 +84,107 @@ export default function Login() {
   };
 
   return (
-    <Page>
+    <Page onMouseMove={trackPointer}>
       <GlobalStyle />
 
-      {/* Left: logo + photos */}
-      <section className="showcase" onMouseMove={trackPointer}>
-        <a href="/" className="brand" aria-label="Salinterpret home" onClick={(e) => { e.preventDefault(); navigate('/'); }}>
-          <img src={logo} alt="Salinterpret" />
-        </a>
+      <a href="/" className="brand" aria-label="Salinterpret home" onClick={(e) => { e.preventDefault(); navigate('/'); }}>
+        <img src={logo} alt="Salinterpret" />
+      </a>
 
-        <div className="copy">
-          <h2>Your hands already say it. Now everyone can read it.</h2>
-          <p>Real-time ASL to text, for signers and non-signers.</p>
-        </div>
+      <div className="card">
+        <nav className="tabs" aria-label="Account">
+          <span aria-current="page">Sign in</span>
+          <a href="/signup" onClick={(e) => { e.preventDefault(); navigate('/signup'); }}>Sign up</a>
+        </nav>
 
-        <div className="mosaic">
-          {PHOTOS.slice(0, 4).map((p, i) => (
-            <figure key={i} className={`tile${i === 0 ? ' wide' : ''}`} style={{ '--k': [0.6, 1.2, 1.6, 1][i] }}>
-              <img src={p.src} alt={p.alt} />
-              {i === 0 && (
-                <figcaption className="chip">
-                  <span>Reading</span>
-                  <strong>I love you</strong>
-                  <em>99% match</em>
-                </figcaption>
-              )}
-            </figure>
-          ))}
-        </div>
-      </section>
+        <h1>Welcome back</h1>
+        <p className="lede">Sign in to start interpreting.</p>
 
-      {/* Right: sign in / sign up */}
-      <section className="auth">
-        <div className="mobile-brand">
-          <img src={logo} alt="Salinterpret" />
-        </div>
+        {error && <div className="error-message" role="alert">{error}</div>}
 
-        <div className="card">
-          <nav className="tabs" aria-label="Account">
-            <span aria-current="page">Sign in</span>
-            <a href="/signup" onClick={(e) => { e.preventDefault(); navigate('/signup'); }}>Sign up</a>
-          </nav>
+        <form onSubmit={handleLogIn} noValidate>
+          <div className="field">
+            <input
+              id="email"
+              type="email"
+              name="email"
+              placeholder=" "
+              autoComplete="email"
+              value={formValues.email}
+              onChange={handleChange}
+            />
+            <label htmlFor="email">Email address</label>
+          </div>
 
-          <h1>Welcome back</h1>
-          <p className="lede">Sign in to start interpreting.</p>
-
-          {error && <div className="error-message" role="alert">{error}</div>}
-
-          <form onSubmit={handleLogIn} noValidate>
-            <div className="field">
-              <input
-                id="email"
-                type="email"
-                name="email"
-                placeholder=" "
-                autoComplete="email"
-                value={formValues.email}
-                onChange={handleChange}
-              />
-              <label htmlFor="email">Email address</label>
-            </div>
-
-            <div className="field">
-              <input
-                id="password"
-                type={showPassword ? 'text' : 'password'}
-                name="password"
-                placeholder=" "
-                autoComplete="current-password"
-                value={formValues.password}
-                onChange={handleChange}
-                className="has-toggle"
-              />
-              <label htmlFor="password">Password</label>
-              <button
-                type="button"
-                className="password-toggle"
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                aria-pressed={showPassword}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                  <circle cx="12" cy="12" r="3" />
-                  {showPassword && <line x1="1" y1="1" x2="23" y2="23" />}
-                </svg>
-              </button>
-            </div>
-
-            <div className="form-footer">
-              <label className="remember-me" htmlFor="remember">
-                <input type="checkbox" id="remember" />
-                <span>Remember me</span>
-              </label>
-              <a href="mailto:salinterpretasl@gmail.com" className="help-link">Need help?</a>
-            </div>
-
-            <button className="signin-button" type="submit" disabled={loading}>
-              {loading ? 'Signing in...' : 'Sign in'}
+          <div className="field">
+            <input
+              id="password"
+              type={showPassword ? 'text' : 'password'}
+              name="password"
+              placeholder=" "
+              autoComplete="current-password"
+              value={formValues.password}
+              onChange={handleChange}
+              className="has-toggle"
+            />
+            <label htmlFor="password">Password</label>
+            <button
+              type="button"
+              className="password-toggle"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-pressed={showPassword}
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                <circle cx="12" cy="12" r="3" />
+                {showPassword && <line x1="1" y1="1" x2="23" y2="23" />}
+              </svg>
             </button>
-          </form>
+          </div>
 
-          <p className="signup-now">
-            New here?
-            <a href="/signup" onClick={(e) => { e.preventDefault(); navigate('/signup'); }}>Sign up now</a>
-          </p>
-        </div>
-      </section>
+          <div className="form-footer">
+            <label className="remember-me" htmlFor="remember">
+              <input type="checkbox" id="remember" />
+              <span>Remember me</span>
+            </label>
+            <a href="mailto:salinterpretasl@gmail.com" className="help-link">Need help?</a>
+          </div>
+
+          <button className="signin-button" type="submit" disabled={loading}>
+            {loading ? 'Signing in...' : 'Sign in'}
+          </button>
+        </form>
+
+        <p className="signup-now">
+          New here?
+          <a href="/signup" onClick={(e) => { e.preventDefault(); navigate('/signup'); }}>Sign up now</a>
+        </p>
+      </div>
     </Page>
   );
 }
 
 const Page = styled.main`
+  --mx: 50%;
+  --my: 40%;
+  position: relative;
   min-height: 100vh;
   min-height: 100dvh;
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
-  background: ${C.black};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 100px 20px 48px;
+  box-sizing: border-box;
+  overflow: hidden;
   color: ${C.white};
   font-family: ${FONT};
+  isolation: isolate;
+  background:
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.7) 50%, rgba(0, 0, 0, 0.95) 100%),
+    url(${lopit}) center / cover no-repeat;
 
-  /* ---------- Left: showcase ---------- */
-  .showcase {
-    --mx: 60%;
-    --my: 30%;
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    gap: 28px;
-    padding: 32px clamp(24px, 4vw, 56px) 40px;
-    background:
-      radial-gradient(circle at 15% 105%, rgba(64, 97, 231, 0.22), transparent 55%),
-      #060606;
-    isolation: isolate;
-  }
-  .showcase::before {
+  &::before {
     content: '';
     position: absolute;
     inset: 0;
@@ -245,7 +192,7 @@ const Page = styled.main`
     pointer-events: none;
     background: radial-gradient(520px circle at var(--mx) var(--my), rgba(229, 9, 20, 0.22), transparent 65%);
   }
-  .showcase::after {
+  &::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -256,90 +203,35 @@ const Page = styled.main`
             mask-image: radial-gradient(360px circle at var(--mx) var(--my), #000, transparent 70%);
   }
 
-  .brand img { height: 44px; width: auto; }
-
-  .copy h2 {
-    font-size: clamp(1.9rem, 3.4vw, 3rem);
-    font-weight: 900;
-    line-height: 1.08;
-    letter-spacing: -0.02em;
-    max-width: 18ch;
-    margin: 0 0 12px;
-  }
-  .copy p { margin: 0; font-size: clamp(1rem, 1.4vw, 1.2rem); color: ${C.gray}; max-width: 34ch; }
-
-  .mosaic {
-    flex: 1;
-    min-height: 300px;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-rows: minmax(0, 1.5fr) minmax(0, 1fr);
-    gap: 12px;
-  }
-  .tile {
-    position: relative;
-    margin: 0;
-    overflow: hidden;
-    border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: #151515;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
-    transform: translate3d(calc(var(--px, 0) * var(--k, 1) * 9px), calc(var(--py, 0) * var(--k, 1) * 9px), 0);
-    transition: transform 0.25s ease-out, border-color 0.25s ease;
-  }
-  .tile:hover { border-color: rgba(229, 9, 20, 0.7); }
-  .tile.wide { grid-column: 1 / -1; }
-  .tile img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.5s ease; }
-  .tile:hover img { transform: scale(1.06); }
-
-  .chip {
-    position: absolute;
-    left: 14px;
-    bottom: 14px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 9px 14px;
-    border-left: 4px solid ${C.red};
-    border-radius: 6px;
-    background: rgba(0, 0, 0, 0.72);
-    backdrop-filter: blur(8px);
-    font-size: 0.85rem;
-  }
-  .chip span { color: ${C.gray}; }
-  .chip strong { font-size: 1.15rem; font-weight: 900; }
-  .chip em { font-style: normal; color: ${C.green}; font-weight: 600; }
-
-  /* ---------- Right: form ---------- */
-  .auth {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 40px clamp(20px, 4vw, 56px);
-    background: #0b0b0b;
-  }
-  /* glowing divider, like the curve on the landing page */
-  .auth::before {
-    content: '';
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 2px;
-    background: linear-gradient(to bottom, transparent, ${C.red} 30%, ${C.blue} 70%, transparent);
-  }
-  .mobile-brand { display: none; }
+  .brand { position: absolute; top: 24px; left: clamp(20px, 4vw, 56px); z-index: 2; }
+  .brand img { height: 44px; width: auto; display: block; }
 
   .card {
+    position: relative;
     width: 100%;
-    max-width: 420px;
+    max-width: 440px;
+    padding: 40px 40px 36px;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(8, 8, 8, 0.78);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 0 80px rgba(229, 9, 20, 0.14);
+  }
+  /* glowing top edge, like the curve on the landing page */
+  .card::before {
+    content: '';
+    position: absolute;
+    inset: 0 24px auto 24px;
+    height: 2px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, transparent, ${C.red} 25%, ${C.blue} 75%, transparent);
   }
 
   .tabs {
     display: grid;
     grid-template-columns: 1fr 1fr;
     padding: 4px;
-    margin-bottom: 32px;
+    margin-bottom: 28px;
     border-radius: 12px;
     background: #1a1a1a;
     border: 1px solid rgba(255, 255, 255, 0.08);
@@ -361,6 +253,7 @@ const Page = styled.main`
   .signin-button:focus-visible,
   .password-toggle:focus-visible,
   .help-link:focus-visible,
+  .brand:focus-visible,
   .signup-now a:focus-visible { outline: 3px solid ${C.white}; outline-offset: 3px; }
 
   h1 { margin: 0 0 6px; font-size: 2.1rem; font-weight: 900; letter-spacing: -0.02em; }
@@ -465,19 +358,12 @@ const Page = styled.main`
   .signup-now a { margin-left: 6px; color: ${C.white}; font-weight: 600; text-decoration: none; }
   .signup-now a:hover { text-decoration: underline; }
 
-  /* ---------- Responsive ---------- */
-  @media (max-width: 960px) {
-    grid-template-columns: 1fr;
-    .showcase { display: none; }
-    .auth { min-height: 100vh; min-height: 100dvh; }
-    .auth::before { inset: 0 0 auto 0; width: auto; height: 2px; background: linear-gradient(90deg, transparent, ${C.red} 25%, ${C.blue} 75%, transparent); }
-    .mobile-brand { display: block; margin-bottom: 28px; }
-    .mobile-brand img { height: 40px; width: auto; }
-  }
   @media (max-width: 480px) {
+    padding-top: 90px;
+    .card { padding: 30px 22px 28px; }
     h1 { font-size: 1.7rem; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .tile, .tile img, .field label, .signin-button { transition: none; transform: none; }
+    .field label, .signin-button { transition: none; }
   }
 `;
