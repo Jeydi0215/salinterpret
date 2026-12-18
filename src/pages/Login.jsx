@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
 import { firebaseAuth } from '../utils/firebase-config';
 import { useNavigate } from 'react-router-dom';
-import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { getFirestore, doc, getDoc, setDoc, serverTimestamp, collection, query, where, getDocs } from 'firebase/firestore';
 import logo from '../assets/logo.png';
 import lopit from '../assets/lopit.png';
 
@@ -88,19 +88,29 @@ export default function Login() {
     setFormValues({ ...EMPTY, email: formValues.email });
   };
 
-  const checkIfAdmin = async (uid) => {
+  const checkIfAdmin = async (user) => {
     try {
-      const docSnap = await getDoc(doc(db, 'salinterpret', uid));
-      if (docSnap.exists()) {
-        const userData = docSnap.data();
-        if (Array.isArray(userData.roles) && userData.roles.includes('admin')) {
-          navigate('/Main');
-        } else {
-          navigate('/UserMain');
-        }
+      let userData = null;
+
+      // 1) Look for a doc whose ID is the user's UID
+      const byUid = await getDoc(doc(db, 'salinterpret', user.uid));
+      if (byUid.exists()) {
+        userData = byUid.data();
       } else {
-        navigate('/UserMain');
+        // 2) Fall back to a doc that has the same email (e.g. made by hand with an auto ID)
+        const snap = await getDocs(
+          query(collection(db, 'salinterpret'), where('email', '==', user.email))
+        );
+        if (!snap.empty) userData = snap.docs[0].data();
       }
+
+      const isAdmin =
+        !!userData &&
+        (userData.isAdmin === true ||
+          userData.isAdmin === 'true' ||
+          (Array.isArray(userData.roles) && userData.roles.includes('admin')));
+
+      navigate(isAdmin ? '/Main' : '/UserMain');
     } catch (err) {
       console.error('Error checking admin status:', err);
       navigate('/UserMain');
@@ -119,7 +129,7 @@ export default function Login() {
     try {
       const { email, password } = formValues;
       const userCredential = await signInWithEmailAndPassword(firebaseAuth, email, password);
-      await checkIfAdmin(userCredential.user.uid);
+      await checkIfAdmin(userCredential.user);
     } catch (err) {
       console.log('Error during sign-in:', err);
       setError('Incorrect email or password. Try again.');
