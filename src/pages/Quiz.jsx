@@ -1,13 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getDownloadURL, listAll, ref, getMetadata } from 'firebase/storage';
-import { collection, addDoc, serverTimestamp, doc, getDoc } from 'firebase/firestore';
+import { supabase, listMedia } from '../utils/supabaseVideos';
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import styled, { keyframes } from 'styled-components';
 import { FaCheck, FaTimes, FaPlay, FaRedo, FaArrowLeft, FaCommentDots } from 'react-icons/fa';
 import UserNavbar from '../components/UserNavbar';
 import FeedbackModal from '../components/FeedbackModal';
-import { imageDb, firebaseFirestore } from '../utils/firebase-config';
 
 /* ---------- Tokens (same as the Courses page) ---------- */
 const C = {
@@ -155,7 +153,7 @@ const MediaFrame = styled.div`
   align-items: center;
   height: 380px;
 
-  img {
+  img, video {
     display: block;
     width: 100%;
     height: 100%;
@@ -443,6 +441,7 @@ const QuizPage = () => {
   const [site, setSite] = useState(DEFAULT_SITE);
   const [quizLoading, setQuizLoading] = useState(true);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [loadInfo, setLoadInfo] = useState(null); // why the quiz is empty, shown on the welcome screen
 
   const [currentUser, setCurrentUser] = useState(null);
   const [isUserLoading, setIsUserLoading] = useState(true);
@@ -474,29 +473,30 @@ const QuizPage = () => {
     let cancelled = false;
     const load = async () => {
       try {
-        const [quizSnap, siteSnap] = await Promise.all([
-          getDoc(doc(firebaseFirestore, 'settings', 'quiz')).catch(() => null),
-          getDoc(doc(firebaseFirestore, 'settings', 'site')).catch(() => null),
-        ]);
-        const quizCfg = { ...DEFAULT_QUIZ, ...(quizSnap && quizSnap.exists() ? quizSnap.data() : {}) };
-        const siteCfg = { ...DEFAULT_SITE, ...(siteSnap && siteSnap.exists() ? siteSnap.data() : {}) };
+        // `settings` table: key text primary key ('quiz' | 'site'), value jsonb
+        const { data: settingRows } = await supabase
+          .from('settings')
+          .select('key, value')
+          .in('key', ['quiz', 'site']);
+        const byKey = Object.fromEntries((settingRows || []).map((r) => [r.key, r.value]));
+        const quizCfg = { ...DEFAULT_QUIZ, ...(byKey.quiz || {}) };
+        const siteCfg = { ...DEFAULT_SITE, ...(byKey.site || {}) };
         const excluded = Array.isArray(quizCfg.excludedCourseIds) ? quizCfg.excludedCourseIds : [];
 
-        const res = await listAll(ref(imageDb, 'courses'));
-        const all = await Promise.all(
-          res.items.map(async (item) => {
-            const url = await getDownloadURL(item);
-            const metadata = await getMetadata(item);
-            return {
-              id: item.name,
-              title: metadata.customMetadata?.title || item.name,
-              tags: metadata.customMetadata?.tags || 'No tags available',
-              thumbnailUrl: url,
-            };
-          })
-        );
+        // Same source as the Courses page and the admin Quiz page (Supabase)
+        const media = await listMedia('courses');
+        const all = media.map((m) => {
+          const image = m.type && m.type.startsWith('image/') ? m.url : m.thumbnailUrl || null;
+          return {
+            id: m.id,
+            title: m.title || String(m.id),
+            thumbnailUrl: image,
+            videoSrc: image ? null : m.url,
+          };
+        });
 
         const pool = all.filter((c) => !excluded.includes(c.id));
+        if (!cancelled) setLoadInfo({ found: all.length, excluded: all.length - pool.length, needed: 4 });
         const { picked, choices } = buildQuiz(pool, Math.min(quizCfg.questionCount, pool.length));
 
         if (cancelled) return;
@@ -505,6 +505,7 @@ const QuizPage = () => {
         setState((prev) => ({ ...prev, pool, images: picked, answerChoices: choices }));
       } catch (error) {
         console.error('Error fetching quiz content:', error);
+        if (!cancelled) setLoadInfo({ error: (error && (error.message || error.code)) || String(error) });
         if (!cancelled) showNotification('Failed to load quiz content', false);
       } finally {
         if (!cancelled) setQuizLoading(false);
@@ -531,16 +532,16 @@ const QuizPage = () => {
 
       const anonymousUserId = `anonymous-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 
+      // `quiz_results` table (created_at should default to now())
       const quizData = {
-        userId: currentUser ? currentUser.uid : anonymousUserId,
-        userName: currentUser ? currentUser.displayName || 'User' : 'Anonymous User',
+        user_id: currentUser ? currentUser.uid : anonymousUserId,
+        user_name: currentUser ? currentUser.displayName || 'User' : 'Anonymous User',
         email: currentUser ? currentUser.email : 'anonymous@example.com',
-        timestamp: serverTimestamp(),
-        quizId: state.quizId,
-        totalQuestions: total,
+        quiz_id: state.quizId,
+        total_questions: total,
         score: state.score,
         percentage: Math.round((state.score / total) * 100),
-        passingScore: config.passingScore,
+        passing_score: config.passingScore,
         passed,
         answers: state.answers.map((answer) => ({
           questionId: answer.questionId,
@@ -551,23 +552,12 @@ const QuizPage = () => {
         })),
       };
 
-      try {
-        const docRef = await addDoc(collection(firebaseFirestore, 'quizResults'), quizData);
-        console.log('Quiz results saved with ID:', docRef.id);
+      const { error: saveError } = await supabase.from('quiz_results').insert(quizData);
+      if (saveError) {
+        console.error('Supabase save error:', saveError);
+        showNotification('Failed to save quiz results: ' + saveError.message, false);
+      } else {
         showNotification('Quiz results saved successfully!', true);
-
-        if (localStorage.getItem('unsavedQuizResults')) {
-          localStorage.removeItem('unsavedQuizResults');
-        }
-      } catch (firestoreError) {
-        console.error('Firestore error:', firestoreError);
-
-        if (firestoreError.code === 'permission-denied') {
-          showNotification('Unable to save to Firestore - please update security rules', false);
-          console.log('Quiz data that would be saved:', quizData);
-        } else {
-          showNotification('Failed to save quiz results: ' + firestoreError.message, false);
-        }
       }
     } catch (error) {
       console.error('Error preparing quiz results:', error);
@@ -675,6 +665,13 @@ const QuizPage = () => {
                   ? `Test your knowledge of the courses you've studied. This quiz contains ${total} questions about the course materials.`
                   : 'The quiz is not available right now. Please check back soon.'}
             </p>
+            {!quizLoading && total === 0 && loadInfo && (
+              <p className="status warn">
+                {loadInfo.error
+                  ? `Could not load: ${loadInfo.error}`
+                  : `Found ${loadInfo.found} course(s), ${loadInfo.excluded} excluded in Quiz Settings.`}
+              </p>
+            )}
             {isUserLoading ? (
               <p className="status info">Checking login status...</p>
             ) : currentUser ? (
@@ -744,7 +741,11 @@ const QuizPage = () => {
             {currentQuestion && (
               <Panel key={state.currentIndex}>
                 <MediaFrame>
-                  <img src={currentQuestion.thumbnailUrl} alt={`Question ${state.currentIndex + 1}`} />
+                  {currentQuestion.thumbnailUrl ? (
+                    <img src={currentQuestion.thumbnailUrl} alt={`Question ${state.currentIndex + 1}`} />
+                  ) : (
+                    <video src={`${currentQuestion.videoSrc}#t=0.5`} muted preload="metadata" playsInline />
+                  )}
                 </MediaFrame>
 
                 <PanelBody>

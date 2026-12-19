@@ -1,12 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import styled, { keyframes } from 'styled-components';
-import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import {
   FaCheck, FaSearch, FaTimes, FaSave, FaUndo, FaExclamationCircle, FaMinus, FaPlus,
 } from 'react-icons/fa';
 import AdminNavbar from '../components/AdminNavbar';
-import { firebaseFirestore } from '../utils/firebase-config';
-import { listMedia } from '../utils/supabaseVideos';
+import { supabase, listMedia } from '../utils/supabaseVideos';
 
 /* ---------- Tokens ---------- */
 const C = {
@@ -25,7 +23,7 @@ const C = {
 };
 const FONT = "'Figtree', 'Segoe UI', Helvetica, Arial, sans-serif";
 
-// Saved in Firestore at settings/quiz. The learner Quiz page reads the same doc.
+// Saved in Supabase: `settings` table, row key = 'quiz'. The learner Quiz page reads the same row.
 const DEFAULTS = { questionCount: 7, passingScore: 70, feedbackDelay: 2, excludedCourseIds: [] };
 const MIN_POOL = 4; // a question needs 1 right answer + 3 wrong ones
 
@@ -543,14 +541,14 @@ const AdminQuiz = () => {
       setError(null);
       setReadWarn(false);
 
-      const [snap, media] = await Promise.all([
-        getDoc(doc(firebaseFirestore, 'settings', 'quiz')).catch((e) => {
-          console.error('Could not read settings/quiz:', e);
-          setReadWarn(true);
-          return null;
-        }),
+      const [settingsRes, media] = await Promise.all([
+        supabase.from('settings').select('value').eq('key', 'quiz').maybeSingle(),
         listMedia('courses'),
       ]);
+      if (settingsRes.error) {
+        console.error('Could not read settings (quiz):', settingsRes.error);
+        setReadWarn(true);
+      }
 
       // Same source as the Courses page (Supabase)
       const list = media.map((m) => {
@@ -559,7 +557,7 @@ const AdminQuiz = () => {
       });
       list.sort((a, b) => a.title.localeCompare(b.title));
 
-      const stored = snap && snap.exists() ? snap.data() : {};
+      const stored = (settingsRes.data && settingsRes.data.value) || {};
       const merged = {
         ...DEFAULTS,
         ...stored,
@@ -627,13 +625,16 @@ const AdminQuiz = () => {
         feedbackDelay: draft.feedbackDelay,
         excludedCourseIds: draft.excludedCourseIds,
       };
-      await setDoc(doc(firebaseFirestore, 'settings', 'quiz'), { ...payload, updatedAt: serverTimestamp() });
+      const { error: saveErr } = await supabase
+        .from('settings')
+        .upsert({ key: 'quiz', value: payload }, { onConflict: 'key' });
+      if (saveErr) throw saveErr;
       setSaved(payload);
       setDraft(payload);
       showToast('Quiz settings saved. New attempts will use them.');
     } catch (err) {
       console.error('Error saving quiz settings:', err);
-      showToast(err.code === 'permission-denied' ? 'Not allowed to save. Check your Firestore rules.' : 'Failed to save settings', false);
+      showToast(err.code === '42501' ? 'Not allowed to save. Check your Supabase policies on the settings table.' : 'Failed to save settings', false);
     } finally {
       setIsSaving(false);
     }
@@ -682,8 +683,8 @@ const AdminQuiz = () => {
               <Warn role="alert" style={{ marginTop: 0, marginBottom: '1.2rem' }}>
                 <FaExclamationCircle />
                 <span>
-                  Could not read your saved quiz settings, so the defaults are shown. Check your Firestore rules for
-                  the "settings" collection, otherwise saving will fail too.
+                  Could not read your saved quiz settings, so the defaults are shown. Check your Supabase policies for
+                  the "settings" table, otherwise saving will fail too.
                 </span>
               </Warn>
             )}

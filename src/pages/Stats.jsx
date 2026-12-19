@@ -4,8 +4,7 @@ import {
   FaSyncAlt, FaDownload, FaSearch, FaTimes, FaChevronDown, FaCheck,
   FaExclamationCircle, FaUsers, FaClipboardList, FaPercent, FaTrophy, FaSortUp, FaSortDown,
 } from 'react-icons/fa';
-import { collection, getDocs } from 'firebase/firestore';
-import { firebaseFirestore } from '../utils/firebase-config';
+import { supabase } from '../utils/supabaseVideos';
 import AdminNavbar from '../components/AdminNavbar';
 
 /* ---------- Tokens (same family as Courses / Quiz) ---------- */
@@ -59,16 +58,29 @@ const fmtDate = (d) =>
 const fmtShort = (d) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const round1 = (n) => Math.round(n * 10) / 10;
 
-const normalize = (docSnap) => {
-  const data = docSnap.data();
+// A `quiz_results` row (snake_case) -> the shape this page uses (camelCase)
+const normalize = (row) => {
+  const data = {
+    userId: row.user_id,
+    userName: row.user_name,
+    email: row.email,
+    quizId: row.quiz_id,
+    totalQuestions: row.total_questions,
+    score: row.score,
+    percentage: row.percentage,
+    passingScore: row.passing_score,
+    passed: row.passed,
+    answers: row.answers,
+    timestamp: row.created_at,
+  };
   const total = data.totalQuestions || 0;
   const score = data.score || 0;
   const pct =
     typeof data.percentage === 'number' ? data.percentage : total ? Math.round((score / total) * 100) : 0;
-  const date = data.timestamp?.toDate ? data.timestamp.toDate() : null;
+  const date = data.timestamp ? new Date(data.timestamp) : null;
   const isAnon = !data.email || data.email === 'anonymous@example.com' || String(data.userId || '').startsWith('anonymous');
   return {
-    id: docSnap.id,
+    id: row.id,
     ...data,
     score,
     total,
@@ -947,9 +959,19 @@ const AdminStats = () => {
       if (initial) setIsLoading(true);
       else setIsRefreshing(true);
       setError(null);
-      const snapshot = await getDocs(collection(firebaseFirestore, 'quizResults'));
-      const all = [];
-      snapshot.forEach((d) => all.push(normalize(d)));
+      // Supabase returns at most 1000 rows per request, so read in pages
+      const rows = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error: sbError } = await supabase
+          .from('quiz_results')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(from, from + 999);
+        if (sbError) throw sbError;
+        rows.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+      const all = rows.map(normalize);
       all.sort((a, b) => (b.date ? b.date.getTime() : 0) - (a.date ? a.date.getTime() : 0));
       setResults(all);
     } catch (err) {

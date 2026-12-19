@@ -54,7 +54,7 @@ const Main = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Fetch videos: metadata from Firestore, files hosted on Supabase
+  // Fetch videos: files and metadata both come from Supabase
   useEffect(() => {
     const fetchMediaItems = async () => {
       setIsLoading(true);
@@ -216,7 +216,11 @@ const Main = () => {
                 aria-label={`Play ${item.title}`}
               >
                 <VideoThumbnail>
-                  <video src={`${item.url}#t=0.5`} muted preload="metadata" />
+                  {item.thumbnailUrl ? (
+                    <img src={item.thumbnailUrl} alt="" loading="lazy" />
+                  ) : (
+                    <video src={`${item.url}#t=0.5`} muted preload="metadata" />
+                  )}
                   <VideoOverlay>
                     <PlayIcon><FaPlay /></PlayIcon>
                   </VideoOverlay>
@@ -529,7 +533,7 @@ const VideoThumbnail = styled.div`
   overflow: hidden;
   background: #050505;
 
-  video {
+  video, img {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -610,7 +614,7 @@ const VideoCard = styled.button`
 
   &:hover ${VideoOverlay}, &:focus-visible ${VideoOverlay} { opacity: 1; }
   &:hover ${PlayIcon} { background: ${C.red}; border-color: ${C.red}; transform: scale(1.08); }
-  &:hover ${VideoThumbnail} video { transform: scale(1.05); }
+  &:hover ${VideoThumbnail} video, &:hover ${VideoThumbnail} img { transform: scale(1.05); }
 
   @media (hover: none) {
     ${VideoOverlay} { opacity: 1; background: rgba(0, 0, 0, 0.2); }

@@ -1,62 +1,148 @@
 import React, { useEffect, useRef, useState } from "react";
-import styled from "styled-components";
+import styled, { keyframes } from "styled-components";
+import { FaInfo, FaBackspace, FaTrashAlt } from "react-icons/fa";
 import Navbar from "../components/UserNavbar";
 
-const TranslationContainer = styled.div`
-  max-width: 900px;
-  margin: 2rem auto;
-  padding: 1rem;
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-  margin-top: 7rem;
+/* ---------- Tokens (same as the Courses / Quiz pages) ---------- */
+const C = {
+  bg: '#0b0b0b',
+  surface: '#141414',
+  surface2: '#1a1a1a',
+  surface3: '#222222',
+  border: 'rgba(255, 255, 255, 0.09)',
+  red: '#E50914',
+  redHover: '#f6121d',
+  green: '#46d369',
+  amber: '#f5a623',
+  white: '#FFFFFF',
+  gray: '#B3B3B3',
+  dim: '#737373',
+};
+const FONT = "'Figtree', 'Segoe UI', Helvetica, Arial, sans-serif";
+const BOX_COLOR = C.red; // hand-tracking box drawn on the camera
 
-  @media screen and (max-width: 768px) {
-    margin: 1rem auto;
-    padding: 0.5rem;
-    margin-top: 6rem;
-  }
+const confidenceColor = (p) => {
+  const n = parseFloat(p);
+  if (n >= 80) return C.green;
+  if (n >= 60) return C.amber;
+  return '#ff6b73';
+};
 
-  @media screen and (max-width: 480px) {
-    margin: 0.5rem auto;
-    padding: 0.25rem;
-    margin-top: 5.5rem;
+/* ---------- Animations ---------- */
+const popIn = keyframes`
+  from { opacity: 0; transform: translateY(14px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+`;
+const pulse = keyframes`
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+`;
+
+/* ---------- Layout ---------- */
+const PageContainer = styled.div`
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  color: ${C.white};
+  font-family: ${FONT};
+  -webkit-font-smoothing: antialiased;
+  line-height: 1.5;
+  background:
+    radial-gradient(900px 420px at 85% -80px, rgba(229, 9, 20, 0.16), transparent 70%),
+    radial-gradient(700px 400px at 0% 0%, rgba(64, 97, 231, 0.1), transparent 70%),
+    ${C.bg};
+
+  *, *::before, *::after { box-sizing: border-box; }
+  button { font-family: ${FONT}; }
+  button:focus-visible {
+    outline: 3px solid ${C.white};
+    outline-offset: 2px;
   }
 `;
 
-const CameraPlaceholder = styled.div`
+const Content = styled.main`
+  flex: 1;
+  width: 100%;
+  max-width: 1640px;
+  margin: 0 auto;
+  padding: 92px 2.5% 1.5rem;
+
+  @media (max-width: 768px) { padding: 5rem 3% 6.5rem; }
+`;
+
+const Hero = styled.header`
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.9rem;
+
+  h1 {
+    margin: 0;
+    font-size: clamp(1.7rem, 3.2vw, 2.4rem);
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+  }
+  p {
+    margin: 0.3rem 0 0;
+    color: ${C.gray};
+    font-size: 1rem;
+  }
+`;
+
+const StatusPill = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 1rem;
+  border-radius: 999px;
+  border: 1px solid ${(p) => (p.$status === 'error' ? 'rgba(229, 9, 20, 0.6)' : 'rgba(255, 255, 255, 0.2)')};
+  color: ${(p) => (p.$status === 'error' ? '#ff8b92' : C.white)};
+  font-size: 0.92rem;
+  font-weight: 700;
+  white-space: nowrap;
+
+  i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: ${(p) => (p.$status === 'error' ? C.red : p.$status === 'translating' ? C.amber : C.green)};
+    animation: ${(p) => (p.$status === 'translating' ? pulse : 'none')} 1s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) { i { animation: none; } }
+`;
+
+const Grid = styled.div`
+  display: grid;
+  grid-template-columns: minmax(0, 2.3fr) minmax(320px, 1fr);
+  gap: 1rem;
+  align-items: start;
+
+  @media (max-width: 960px) { grid-template-columns: minmax(0, 1fr); }
+`;
+
+/* ---------- Camera ---------- */
+const CameraPanel = styled.section`
   position: relative;
   width: 100%;
-  max-width: 900px;
   aspect-ratio: 16 / 9;
-  margin: 0 auto 1.5rem auto;
-  background: white;
-  border-radius: 12px;
+  border-radius: 16px;
+  border: 1px solid ${C.border};
+  background: #000;
+  box-shadow: 0 40px 100px rgba(0, 0, 0, 0.6), 0 0 80px rgba(229, 9, 20, 0.1);
+  overflow: hidden;
 
-  @media screen and (max-width: 768px) {
-    margin: 0 auto 1rem auto;
-    border-radius: 8px;
-  }
-
-  @media screen and (max-width: 480px) {
-    aspect-ratio: 4 / 3;
-    margin: 0 auto 0.75rem auto;
-    border-radius: 6px;
-  }
+  @media (max-width: 480px) { aspect-ratio: 4 / 3; border-radius: 12px; }
 `;
 
 const VideoFeed = styled.video`
   width: 100%;
   height: 100%;
-  border-radius: 12px;
   display: block;
   object-fit: cover;
-
-  @media screen and (max-width: 768px) {
-    border-radius: 8px;
-  }
-
-  @media screen and (max-width: 480px) {
-    border-radius: 6px;
-  }
 `;
 
 const CanvasOverlay = styled.canvas`
@@ -70,347 +156,240 @@ const CanvasOverlay = styled.canvas`
 
 const InfoButton = styled.button`
   position: absolute;
-  top: 15px;
-  left: 15px;
-  width: 35px;
-  height: 35px;
-  border-radius: 50%;
-  background-color: rgba(43, 108, 176, 0.9);
-  border: 2px solid white;
-  cursor: pointer;
+  top: 14px;
+  left: 14px;
+  z-index: 10;
+  width: 38px;
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
-  z-index: 10;
-  backdrop-filter: blur(4px);
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+  color: ${C.white};
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
 
-  &:hover {
-    background-color: rgba(44, 82, 130, 0.95);
-    transform: scale(1.05);
-  }
+  &:hover { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.6); }
 
-  svg {
-    color: white;
-    font-size: 18px;
-  }
-
-  @media screen and (max-width: 768px) {
-    top: 10px;
-    left: 10px;
-    width: 32px;
-    height: 32px;
-
-    svg {
-      font-size: 16px;
-    }
-  }
-
-  @media screen and (max-width: 480px) {
-    top: 8px;
-    left: 8px;
-    width: 28px;
-    height: 28px;
-
-    svg {
-      font-size: 14px;
-    }
-  }
+  @media (max-width: 480px) { top: 10px; left: 10px; width: 34px; height: 34px; }
 `;
 
-const PredictionDisplay = styled.div`
+const CameraWord = styled.div`
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  padding: 3rem 1.2rem 1rem;
   text-align: center;
-  margin-top: -1rem;
-  margin-bottom: 1rem;
-  padding: 0.75rem;
-  background-color: rgba(0, 0, 0, 0.8);
-  border-radius: 0 0 12px 12px;
-  color: white;
-  font-size: 1.4rem;
-  font-weight: bold;
-  max-width: 640px;
-  margin-left: auto;
-  margin-right: auto;
+  pointer-events: none;
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.85), transparent);
 
-  span.probability {
-    display: inline-block;
-    color: ${(props) => {
-      const p = parseFloat(props.probability);
-      if (p >= 80) return '#4ade80';
-      if (p >= 60) return '#fbbf24';
-      return '#f87171';
-    }};
-    font-size: 1.2rem;
-    font-weight: bold;
-    margin-top: 0.5rem;
+  .word {
+    font-size: clamp(2rem, 4.4vw, 3.4rem);
+    font-weight: 900;
+    letter-spacing: -0.01em;
+    line-height: 1.1;
+    word-break: break-word;
   }
-
-  @media screen and (max-width: 768px) {
-    font-size: 1.2rem;
-    padding: 0.6rem;
-    margin-bottom: 0.75rem;
-    border-radius: 0 0 8px 8px;
-
-    span.probability {
-      font-size: 1rem;
-    }
-  }
-
-  @media screen and (max-width: 480px) {
-    font-size: 1rem;
-    padding: 0.5rem;
-    margin-bottom: 0.5rem;
-    border-radius: 0 0 6px 6px;
-
-    span.probability {
-      font-size: 0.9rem;
-    }
-
-    div {
-      &:nth-child(2) {
-        font-size: 1.3rem !important;
-        margin: 0.25rem 0 !important;
-      }
-    }
-  }
+  .hint { color: ${C.gray}; font-size: 1.05rem; font-weight: 600; }
 `;
 
-const TranslationText = styled.div`
-  text-align: center;
-  margin-bottom: 1rem;
+/* ---------- Side cards ---------- */
+const Panel = styled.section`
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 1.1rem 1.3rem 1.3rem;
+  border-radius: 16px;
+  border: 1px solid ${C.border};
+  background: linear-gradient(180deg, #121212, #0b0b0b);
+
+  &:last-child { flex: 1; }
 
   h2 {
-    color: #2b6cb0;
-    font-size: 1.8rem;
-    margin-bottom: 0.5rem;
-  }
-
-  p {
-    font-size: 1.6rem;
-    color: white;
-    font-weight: bold;
-    word-break: break-word;
-    min-height: 2rem;
-  }
-
-  @media screen and (max-width: 768px) {
-    margin-bottom: 0.75rem;
-
-    h2 {
-      font-size: 1.5rem;
-    }
-
-    p {
-      font-size: 1.3rem;
-    }
-  }
-
-  @media screen and (max-width: 480px) {
-    margin-bottom: 0.5rem;
-
-    h2 {
-      font-size: 1.25rem;
-      margin-bottom: 0.25rem;
-    }
-
-    p {
-      font-size: 1.1rem;
-      min-height: 1.5rem;
-    }
+    margin: 0 0 0.8rem;
+    font-size: 1.2rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
   }
 `;
 
-const ButtonGroup = styled.div`
+const SideColumn = styled.div`
   display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  margin: 1.5rem 0;
-  gap: 0.5rem;
-
-  button {
-    padding: 0.75rem 1.5rem;
-    font-weight: bold;
-    color: white;
-    border: none;
-    border-radius: 8px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    font-size: 0.95rem;
-  }
-
-  .delete-word {
-    background-color: #e53e3e;
-  }
-
-  .delete-all {
-    background-color: #2b6cb0;
-  }
-
-  button:hover {
-    opacity: 0.9;
-    transform: scale(1.02);
-  }
-
-  @media screen and (max-width: 768px) {
-    margin: 1rem 0;
-
-    button {
-      padding: 0.6rem 1.2rem;
-      font-size: 0.9rem;
-    }
-  }
-
-  @media screen and (max-width: 480px) {
-    margin: 0.75rem 0;
-    flex-direction: column;
-    align-items: center;
-
-    button {
-      padding: 0.6rem 1rem;
-      font-size: 0.85rem;
-      width: 200px;
-      max-width: 80%;
-    }
-  }
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  align-self: stretch;
 `;
 
+const Confidence = styled.div`
+  .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+  }
+  .word {
+    font-size: clamp(1.9rem, 3vw, 2.7rem);
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    word-break: break-word;
+    color: ${(p) => (p.$empty ? C.dim : C.white)};
+  }
+  .pct {
+    flex-shrink: 0;
+    font-size: 1.1rem;
+    font-weight: 800;
+    color: ${(p) => (p.$empty ? C.dim : confidenceColor(p.$value))};
+  }
+  .track {
+    margin-top: 0.9rem;
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+  }
+  .fill {
+    height: 100%;
+    width: ${(p) => (p.$empty ? 0 : Math.max(0, Math.min(100, parseFloat(p.$value) || 0)))}%;
+    border-radius: 3px;
+    background: ${(p) => confidenceColor(p.$value)};
+    transition: width 0.3s ease, background 0.3s ease;
+  }
+  .label { margin: 0.6rem 0 0; color: ${C.dim}; font-size: 0.85rem; }
+`;
+
+const TranslationText = styled.p`
+  margin: 0;
+  flex: 1;
+  min-height: 7rem;
+  padding: 1rem 1.1rem;
+  border-radius: 10px;
+  border: 1px solid ${C.border};
+  background: ${C.surface2};
+  font-size: clamp(1.5rem, 2.4vw, 2.1rem);
+  font-weight: 700;
+  line-height: 1.35;
+  word-break: break-word;
+  color: ${(p) => (p.$empty ? C.dim : C.white)};
+`;
+
+const ButtonRow = styled.div`
+  margin-top: 0.9rem;
+  display: flex;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+`;
+
+const PrimaryButton = styled.button`
+  flex: 1;
+  min-width: 140px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  height: 46px;
+  padding: 0 1.4rem;
+  border: 0;
+  border-radius: 10px;
+  background: ${C.red};
+  color: ${C.white};
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 12px 30px rgba(229, 9, 20, 0.35);
+  transition: background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+
+  &:hover:not(:disabled) {
+    background: ${C.redHover};
+    transform: translateY(-2px);
+    box-shadow: 0 16px 36px rgba(229, 9, 20, 0.5);
+  }
+  &:active { transform: translateY(0); }
+  &:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+`;
+
+const GhostButton = styled.button`
+  flex: 1;
+  min-width: 140px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  height: 46px;
+  padding: 0 1.2rem;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 10px;
+  background: transparent;
+  color: ${C.white};
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s ease;
+
+  &:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); }
+  &:disabled { opacity: 0.45; cursor: not-allowed; }
+`;
+
+/* ---------- Instructions modal ---------- */
 const Modal = styled.div`
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: rgba(0, 0, 0, 0.5);
+  inset: 0;
+  z-index: 1000;
   display: flex;
   justify-content: center;
   align-items: center;
-  z-index: 1000;
   padding: 1rem;
-
-  @media screen and (max-width: 480px) {
-    padding: 0.5rem;
-  }
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(4px);
 `;
 
 const ModalContent = styled.div`
-  background: white;
-  padding: 2rem;
-  border-radius: 12px;
-  max-width: 500px;
-  width: 90%;
-  text-align: center;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+  width: 100%;
+  max-width: 480px;
   max-height: 90vh;
   overflow-y: auto;
+  padding: 1.8rem 1.6rem 1.6rem;
+  border-radius: 16px;
+  border: 1px solid ${C.border};
+  background: linear-gradient(180deg, #161616, #0d0d0d);
+  box-shadow: 0 40px 100px rgba(0, 0, 0, 0.7), 0 0 80px rgba(229, 9, 20, 0.12);
+  animation: ${popIn} 0.25s ease-out;
 
   h2 {
-    color: #2b6cb0;
+    margin: 0 0 1rem;
     font-size: 1.6rem;
-    margin-bottom: 1rem;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+  }
+  ol {
+    margin: 0;
+    padding-left: 1.3rem;
+    color: ${C.gray};
+    font-size: 1.02rem;
+  }
+  li { margin: 0.45rem 0; padding-left: 0.2rem; }
+  li::marker { color: ${C.red}; font-weight: 800; }
+
+  .tip {
+    margin: 1.2rem 0 0;
+    padding: 0.85rem 1rem;
+    border-radius: 10px;
+    border: 1px solid rgba(229, 9, 20, 0.45);
+    background: rgba(229, 9, 20, 0.1);
+    color: #ffd5d8;
+    font-size: 0.95rem;
+    font-weight: 600;
   }
 
-  p {
-    color: #4a5568;
-    font-size: 1rem;
-    margin: 0.75rem 0;
-    line-height: 1.5;
-  }
+  ${PrimaryButton} { width: 100%; margin-top: 1.4rem; flex: none; }
 
-  button {
-    background-color: #2b6cb0;
-    color: white;
-    border: none;
-    padding: 0.75rem 2rem;
-    border-radius: 8px;
-    font-size: 1rem;
-    font-weight: bold;
-    cursor: pointer;
-    margin-top: 1rem;
-    transition: all 0.2s ease;
-
-    &:hover {
-      background-color: #2c5282;
-      transform: scale(1.02);
-    }
-  }
-
-  @media screen and (max-width: 768px) {
-    padding: 1.5rem;
-    width: 95%;
-
-    h2 {
-      font-size: 1.4rem;
-    }
-
-    p {
-      font-size: 0.95rem;
-    }
-
-    button {
-      padding: 0.6rem 1.5rem;
-      font-size: 0.95rem;
-    }
-  }
-
-  @media screen and (max-width: 480px) {
-    padding: 1rem;
-    border-radius: 8px;
-
-    h2 {
-      font-size: 1.25rem;
-      margin-bottom: 0.75rem;
-    }
-
-    p {
-      font-size: 0.9rem;
-      margin: 0.5rem 0;
-    }
-
-    button {
-      padding: 0.6rem 1.25rem;
-      font-size: 0.9rem;
-      width: 100%;
-      max-width: 200px;
-    }
-
-    div {
-      padding: 0.75rem !important;
-      
-      p {
-        font-size: 0.85rem !important;
-      }
-    }
-  }
-`;
-
-const StatusDisplay = styled.div`
-  text-align: center;
-  margin-bottom: 1rem;
-  padding: 0.5rem;
-  border-radius: 8px;
-  font-size: 0.9rem;
-  
-  ${props => {
-    if (props.status === 'translating') {
-      return `
-        background-color: rgba(33, 150, 243, 0.1);
-        border: 1px solid #2196f3;
-        color: #2196f3;
-      `;
-    } else if (props.status === 'error') {
-      return `
-        background-color: rgba(244, 67, 54, 0.1);
-        border: 1px solid #f44336;
-        color: #f44336;
-      `;
-    } else {
-      return `
-        background-color: rgba(76, 175, 80, 0.1);
-        border: 1px solid #4caf50;
-        color: #4caf50;
-      `;
-    }
-  }}
+  @media (prefers-reduced-motion: reduce) { animation: none; }
 `;
 
 function ASLWordsTranslator() {
@@ -433,6 +412,16 @@ function ASLWordsTranslator() {
   const [currentPrediction, setCurrentPrediction] = useState({ word: "", probability: 0 });
   const [showInstructions, setShowInstructions] = useState(true);
   const [status, setStatus] = useState('ready');
+
+  // Load the font once (same as the other pages)
+  useEffect(() => {
+    if (document.getElementById('figtree-font')) return;
+    const link = document.createElement('link');
+    link.id = 'figtree-font';
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800;900&display=swap';
+    document.head.appendChild(link);
+  }, []);
 
   // UPDATED: Changed to your Hugging Face Spaces URL
   const apiBase = "https://soleil0215-asl-words.hf.space";
@@ -517,13 +506,13 @@ function ASLWordsTranslator() {
       const sw = w * scaleX;
       const sh = h * scaleY;
 
-      ctx.strokeStyle = "#1e90ff";
+      ctx.strokeStyle = BOX_COLOR;
       ctx.lineWidth = 3;
       ctx.strokeRect(sx, sy, sw, sh);
 
       // Add corner indicators for better visual feedback
       const cornerSize = 15;
-      ctx.fillStyle = "#1e90ff";
+      ctx.fillStyle = BOX_COLOR;
       
       // Top-left corner
       ctx.fillRect(sx - 2, sy - 2, cornerSize, 4);
@@ -877,73 +866,100 @@ function ASLWordsTranslator() {
   const getStatusMessage = () => {
     switch (status) {
       case 'translating':
-        return '🔄 Translating...';
+        return 'Reading your sign';
       case 'error':
-        return '⚠️ Connection issue - retrying...';
+        return 'Connection issue, retrying';
       default:
-        return '✅ Ready';
+        return 'Ready';
     }
   };
 
   return (
-    <TranslationContainer>
+    <PageContainer>
       <Navbar />
-      
-      <CameraPlaceholder>
-        <VideoFeed ref={videoRef} autoPlay playsInline muted />
-        <CanvasOverlay ref={canvasRef} />
-        <InfoButton onClick={() => setShowInstructions(true)}>
-          <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18">
-            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
-          </svg>
-        </InfoButton>
-      </CameraPlaceholder>
 
-      <StatusDisplay status={status}>
-        {getStatusMessage()}
-      </StatusDisplay>
+      <Content>
+        <Hero>
+          <div>
+            <h1>Sign translator</h1>
+            <p>Sign a word to the camera and it appears as text.</p>
+          </div>
+          <StatusPill $status={status} role="status">
+            <i aria-hidden="true" />
+            {getStatusMessage()}
+          </StatusPill>
+        </Hero>
 
-      <PredictionDisplay probability={currentPrediction.probability}>
-        <div>Current Prediction:</div>
-        <div style={{ fontSize: "1.6rem", margin: "0.5rem 0" }}>
-          {currentPrediction.word || "Waiting..."}
-        </div>
-        <div>Confidence: <span className="probability">{currentPrediction.probability}%</span></div>
-      </PredictionDisplay>
+        <Grid>
+          <CameraPanel>
+            <VideoFeed ref={videoRef} autoPlay playsInline muted />
+            <CanvasOverlay ref={canvasRef} />
+            <InfoButton type="button" onClick={() => setShowInstructions(true)} aria-label="How it works">
+              <FaInfo size={14} />
+            </InfoButton>
+            <CameraWord aria-live="polite">
+              {currentPrediction.word ? (
+                <div className="word">{currentPrediction.word}</div>
+              ) : (
+                <div className="hint">Show your hand to the camera</div>
+              )}
+            </CameraWord>
+          </CameraPanel>
 
-      <TranslationText>
-        <h2>Translation (WORDS Mode):</h2>
-        <p>{translation || "Waiting for signs..."}</p>
-      </TranslationText>
+          <SideColumn>
+            <Panel>
+              <h2>Current sign</h2>
+              <Confidence
+                $empty={!currentPrediction.word}
+                $value={currentPrediction.probability}
+              >
+                <div className="top">
+                  <span className="word">{currentPrediction.word || 'Waiting...'}</span>
+                  <span className="pct">
+                    {currentPrediction.word ? `${currentPrediction.probability}%` : ''}
+                  </span>
+                </div>
+                <div className="track" aria-hidden="true"><div className="fill" /></div>
+                <p className="label">Confidence</p>
+              </Confidence>
+            </Panel>
 
-      <ButtonGroup>
-        <button className="delete-word" onClick={deleteLastWord}>
-          Delete Last Word
-        </button>
-        <button className="delete-all" onClick={clearAll}>
-          Clear All
-        </button>
-      </ButtonGroup>
+            <Panel>
+              <h2>Translation</h2>
+              <TranslationText $empty={!translation} aria-live="polite">
+                {translation || 'Waiting for signs...'}
+              </TranslationText>
+              <ButtonRow>
+                <GhostButton type="button" onClick={deleteLastWord} disabled={!translation}>
+                  <FaBackspace size={15} /> Delete last word
+                </GhostButton>
+                <PrimaryButton type="button" onClick={clearAll} disabled={!translation && !lastWord}>
+                  <FaTrashAlt size={14} /> Clear all
+                </PrimaryButton>
+              </ButtonRow>
+            </Panel>
+          </SideColumn>
+        </Grid>
+      </Content>
 
       {showInstructions && (
         <Modal>
-          <ModalContent>
-            <h2>Instructions</h2>
-            <p>1. Sign complete words in front of the camera.</p>
-            <p>2. The system analyzes your signs every 2 seconds.</p>
-            <div style={{ marginTop: '1.5rem', padding: '1rem', backgroundColor: '#fef5e7', borderRadius: '8px', border: '1px solid #f6ad55' }}>
-              <p style={{ color: '#c05621', fontWeight: 'bold', fontSize: '0.95rem', margin: '0' }}>
-                 For best results, keep your device 10-15 inches away and sign clearly.
-              </p>
-            </div>
-            
-            <button onClick={() => setShowInstructions(false)}>
-              Got it!
-            </button>
+          <ModalContent role="dialog" aria-modal="true" aria-labelledby="how-title">
+            <h2 id="how-title">How it works</h2>
+            <ol>
+              <li>Sign complete words in front of the camera.</li>
+              <li>Your signs are read every 2 seconds.</li>
+            </ol>
+            <p className="tip">
+              For best results, keep your device 10 to 15 inches away and sign clearly.
+            </p>
+            <PrimaryButton type="button" onClick={() => setShowInstructions(false)}>
+              Got it
+            </PrimaryButton>
           </ModalContent>
         </Modal>
       )}
-    </TranslationContainer>
+    </PageContainer>
   );
 }
 

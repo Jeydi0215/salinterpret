@@ -958,7 +958,7 @@ const SalinterpretLandingPage = () => {
         </TopBar>
         <HeroGrid>
           <HeroText>
-            <HeroTitle>Your hands already say it. Now everyone can read it.</HeroTitle>
+            <HeroTitle>Unlock the Language of Silence.</HeroTitle>
             <HeroSub>Real-time ASL to text, for signers and non-signers.</HeroSub>
             <Ask>Ready to start signing? Enter your email to get started.</Ask>
             <EmailBar />

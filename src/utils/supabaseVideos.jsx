@@ -29,7 +29,8 @@ export const CATEGORIES = [
 export const parseTags = (text) =>
   (text || '').split(',').map((t) => t.trim()).filter(Boolean);
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// Exported so other pages (Quiz, AdminQuiz) can reuse the same client.
+export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const FN_URL = `${SUPABASE_URL}/functions/v1/video-admin`;
 
 // "1712345678-my_video.mp4" -> "my video"
