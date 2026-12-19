@@ -25,6 +25,7 @@ export default function Navbar({ isScrolled }) {
     { name: 'Home', link: '/UserMain', icon: <FaHome /> },
     { name: 'Courses', link: '/Courses', icon: <FaBook /> },
     { name: 'Words', link: '/Translation', icon: <FaComment /> },
+     { name: 'Roadmap', link: '/Roadmap', icon: <FaSpellCheck /> },
     { name: 'Letters', link: '/TranslationLetters', icon: <FaSpellCheck /> },
   ];
 

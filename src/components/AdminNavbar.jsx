@@ -24,6 +24,7 @@ const FONT = "'Figtree', 'Segoe UI', Helvetica, Arial, sans-serif";
 const LINKS = [
   { name: 'Library', short: 'Library', link: '/Main', icon: <FaFilm /> },
   { name: 'Quiz', short: 'Quiz', link: '/AdminQuiz', icon: <FaQuestionCircle /> },
+    { name: 'Roadmap', short: 'Roadmap', link: '/AdminRoadmap', icon: <FaQuestionCircle /> },
   { name: 'Stats', short: 'Stats', link: '/Stats', icon: <FaChartBar /> },
   { name: 'Feedback & Settings', short: 'Settings', link: '/AdminSettings', icon: <FaCog />, badge: true },
 ];

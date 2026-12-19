@@ -15,6 +15,8 @@ import Stats from './pages/Stats'
 import TranslationLetters from './pages/TranslationLetters.jsx'
 import AdminQuiz from './pages/AdminQuiz';
 import AdminSettings from './pages/AdminSettings';
+import Roadmap from './pages/Roadmap';
+import AdminRoadmap from './pages/AdminRoadmap';
   
 
 export default function App() {
@@ -36,7 +38,8 @@ export default function App() {
         <Route path="/TranslationLetters" element={<TranslationLetters />} />
         <Route path="/AdminQuiz" element={<AdminQuiz />} />
         <Route path="/AdminSettings" element={<AdminSettings />} />
-   
+        <Route path="/Roadmap" element={<Roadmap />} />
+        <Route path="/AdminRoadmap" element={<AdminRoadmap />} />
         
       </Routes>
     </BrowserRouter>
