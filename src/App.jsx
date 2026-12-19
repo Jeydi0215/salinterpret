@@ -13,6 +13,8 @@ import Start from './pages/Start'
 import UserMain from './pages/UserMain'
 import Stats from './pages/Stats'
 import TranslationLetters from './pages/TranslationLetters.jsx'
+import AdminQuiz from './pages/AdminQuiz';
+import AdminSettings from './pages/AdminSettings';
   
 
 export default function App() {
@@ -32,6 +34,8 @@ export default function App() {
         <Route path="/UserMain" element={<UserMain />} />
         <Route path="/Stats" element={<Stats />} />
         <Route path="/TranslationLetters" element={<TranslationLetters />} />
+        <Route path="/AdminQuiz" element={<AdminQuiz />} />
+        <Route path="/AdminSettings" element={<AdminSettings />} />
    
         
       </Routes>

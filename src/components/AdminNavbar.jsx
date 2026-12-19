@@ -1,81 +1,108 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import styled from 'styled-components';
 import logo from '../assets/logo.png';
-import { FaPowerOff, FaUserCircle, FaHome, FaUpload, FaChartBar } from 'react-icons/fa';
-import { firebaseAuth } from '../utils/firebase-config';
-import { onAuthStateChanged, signOut } from "firebase/auth";
-import { Link, useNavigate, useLocation } from "react-router-dom";
+import {
+  FaPowerOff, FaUserCircle, FaFilm, FaChartBar, FaQuestionCircle, FaCog,
+} from 'react-icons/fa';
+import { firebaseAuth, firebaseFirestore } from '../utils/firebase-config';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { collection, query, where, getCountFromServer } from 'firebase/firestore';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+
+/* ---------- Tokens (same family as the other pages) ---------- */
+const C = {
+  bg: '#0b0b0b',
+  red: '#E50914',
+  redHover: '#f6121d',
+  white: '#FFFFFF',
+  gray: '#B3B3B3',
+  dim: '#737373',
+};
+const FONT = "'Figtree', 'Segoe UI', Helvetica, Arial, sans-serif";
+
+// Make sure these paths match your routes in App.jsx
+const LINKS = [
+  { name: 'Library', short: 'Library', link: '/Main', icon: <FaFilm /> },
+  { name: 'Quiz', short: 'Quiz', link: '/AdminQuiz', icon: <FaQuestionCircle /> },
+  { name: 'Stats', short: 'Stats', link: '/Stats', icon: <FaChartBar /> },
+  { name: 'Feedback & Settings', short: 'Settings', link: '/AdminSettings', icon: <FaCog />, badge: true },
+];
 
 export default function Navbar({ isScrolled }) {
   const [isMobile, setIsMobile] = useState(false);
-  const [isOpen, setIsOpen] = useState(false);
-  
-  const links = [
-    { 
-      name: 'Main', 
-      link: '../Main',
-      icon: <FaHome />
-    },
-    { 
-      name: 'Upload', 
-      link: '../upload',
-      icon: <FaUpload />
-    },
-    { 
-      name: 'Stats', 
-      link: '../Stats',
-      icon: <FaChartBar />
-    }
-  ];
+  const [scrolled, setScrolled] = useState(false);
+  const [newFeedback, setNewFeedback] = useState(0);
 
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Debounced resize handler to prevent excessive calls
   const handleResize = useCallback(() => {
-    const checkMobile = () => {
-      setIsMobile(window.innerWidth <= 768);
-    };
-    
-    // Use requestAnimationFrame to avoid ResizeObserver conflicts
-    requestAnimationFrame(checkMobile);
+    requestAnimationFrame(() => setIsMobile(window.innerWidth <= 768));
   }, []);
 
   useEffect(() => {
-    // Initial check
     handleResize();
-    
-    // Add resize listener with debouncing
     let timeoutId;
-    const debouncedResize = () => {
+    const debounced = () => {
       clearTimeout(timeoutId);
       timeoutId = setTimeout(handleResize, 100);
     };
-
-    window.addEventListener('resize', debouncedResize);
-
+    window.addEventListener('resize', debounced);
     return () => {
-      window.removeEventListener('resize', debouncedResize);
+      window.removeEventListener('resize', debounced);
       clearTimeout(timeoutId);
     };
   }, [handleResize]);
 
-  // Handle auth state change with error handling
+  // Turn the bar solid black once the page scrolls (Netflix style)
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 10);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Load the font once
+  useEffect(() => {
+    if (document.getElementById('figtree-font')) return;
+    const l = document.createElement('link');
+    l.id = 'figtree-font';
+    l.rel = 'stylesheet';
+    l.href = 'https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800;900&display=swap';
+    document.head.appendChild(l);
+  }, []);
+
+  // Redirect to login when signed out
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(firebaseAuth, (currentUser) => {
-      if (!currentUser) {
-        navigate("/login");
-      }
+      if (!currentUser) navigate('/login');
     });
-
     return () => unsubscribe();
   }, [navigate]);
 
-  const isLinkActive = useCallback((link) => {
-    return location.pathname.includes(link.replace('../', ''));
+  // Count unresolved feedback for the badge (refreshes when you change pages)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const snap = await getCountFromServer(
+          query(collection(firebaseFirestore, 'feedback'), where('status', '==', 'new'))
+        );
+        if (!cancelled) setNewFeedback(snap.data().count);
+      } catch (err) {
+        // collection may not exist yet or rules may block it: just hide the badge
+        if (!cancelled) setNewFeedback(0);
+      }
+    })();
+    return () => { cancelled = true; };
   }, [location.pathname]);
 
-  // Add error boundary for ResizeObserver
+  const isLinkActive = useCallback(
+    (link) => location.pathname.toLowerCase().includes(link.replace(/^\/+/, '').toLowerCase()),
+    [location.pathname]
+  );
+
+  // Ignore the harmless ResizeObserver loop error
   useEffect(() => {
     const handleError = (event) => {
       if (event.message && event.message.includes('ResizeObserver')) {
@@ -83,43 +110,33 @@ export default function Navbar({ isScrolled }) {
         event.stopPropagation();
         return false;
       }
+      return undefined;
     };
-
     window.addEventListener('error', handleError);
-    
-    return () => {
-      window.removeEventListener('error', handleError);
-    };
+    return () => window.removeEventListener('error', handleError);
   }, []);
 
   if (isMobile) {
     return (
       <>
-        {/* Top Header for Mobile */}
         <MobileTopHeader>
-          <div className="brand">
-            <img src={logo} alt="logo" />
-          </div>
+          <div className="brand"><img src={logo} alt="logo" /></div>
           <div className="header-actions">
-            <div className="user-profile">
-              <FaUserCircle />
-            </div>
-            <button className="logout-btn" onClick={() => signOut(firebaseAuth)}>
+            <div className="user-profile"><FaUserCircle /></div>
+            <button type="button" className="logout-btn" onClick={() => signOut(firebaseAuth)} aria-label="Sign out">
               <FaPowerOff />
             </button>
           </div>
         </MobileTopHeader>
 
-        {/* Bottom Navigation for Mobile */}
         <MobileBottomNav>
-          {links.map(({ name, link, icon }) => (
-            <Link
-              key={name}
-              to={link}
-              className={`nav-item ${isLinkActive(link) ? 'active' : ''}`}
-            >
-              <div className="icon">{icon}</div>
-              <span className="label">{name}</span>
+          {LINKS.map(({ name, short, link, icon, badge }) => (
+            <Link key={name} to={link} className={`nav-item ${isLinkActive(link) ? 'active' : ''}`}>
+              <div className="icon">
+                {icon}
+                {badge && newFeedback > 0 && <span className="dot">{newFeedback > 9 ? '9+' : newFeedback}</span>}
+              </div>
+              <span className="label">{short}</span>
             </Link>
           ))}
         </MobileBottomNav>
@@ -127,32 +144,25 @@ export default function Navbar({ isScrolled }) {
     );
   }
 
-  // Desktop Navigation (enhanced with modern styling)
   return (
     <Container>
-      <nav className={`flex ${isScrolled ? 'scrolled' : ''}`}>
-        <div className="left flex a-center">
-          <div className="brand flex a-center j-center">
-            <img src={logo} alt="logo" />
-          </div>
-          <ul className="links flex">
-            {links.map(({ name, link }) => (
+      <nav className={isScrolled || scrolled ? 'scrolled' : ''}>
+        <div className="left">
+          <div className="brand"><img src={logo} alt="logo" /></div>
+          <ul className="links">
+            {LINKS.map(({ name, link, badge }) => (
               <li key={name}>
-                <Link
-                  to={link}
-                  className={isLinkActive(link) ? 'active' : ''}
-                >
+                <Link to={link} className={isLinkActive(link) ? 'active' : ''}>
                   {name}
+                  {badge && newFeedback > 0 && <span className="badge">{newFeedback > 99 ? '99+' : newFeedback}</span>}
                 </Link>
               </li>
             ))}
           </ul>
         </div>
-        <div className="right flex a-center">
-          <div className="user-profile">
-            <FaUserCircle />
-          </div>
-          <button onClick={() => signOut(firebaseAuth)}>
+        <div className="right">
+          <div className="user-profile" title="Admin"><FaUserCircle /></div>
+          <button type="button" onClick={() => signOut(firebaseAuth)} aria-label="Sign out" title="Sign out">
             <FaPowerOff />
           </button>
         </div>
@@ -161,317 +171,230 @@ export default function Navbar({ isScrolled }) {
   );
 }
 
+/* ---------- Mobile ---------- */
 const MobileTopHeader = styled.div`
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
+  top: 0; left: 0; right: 0;
   height: 4rem;
-  background: rgba(0, 0, 0, 0.95);
-  backdrop-filter: blur(20px);
-  border-bottom: 1px solid rgba(67, 191, 219, 0.2);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 1rem;
   z-index: 1000;
+  font-family: ${FONT};
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.95), rgba(0, 0, 0, 0.75));
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
 
-  .brand {
-    img {
-      height: 2.5rem;
-    }
-  }
+  .brand img { height: 2.5rem; }
 
   .header-actions {
     display: flex;
     align-items: center;
     gap: 0.75rem;
 
-    .user-profile {
-      color: #a1a1aa;
-      font-size: 1.5rem;
-      padding: 0.25rem;
-      transition: all 0.2s ease;
-
-      &:hover {
-        color: #43BFDB;
-        transform: scale(1.1);
-      }
-    }
+    .user-profile { color: ${C.gray}; font-size: 1.5rem; display: flex; }
 
     .logout-btn {
-      background: rgba(243, 66, 66, 0.1);
-      border: 1px solid rgba(243, 66, 66, 0.3);
+      display: flex;
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.25);
       border-radius: 8px;
       padding: 0.5rem;
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition: background 0.2s ease;
 
-      &:hover {
-        background: rgba(243, 66, 66, 0.2);
-        transform: scale(1.05);
-      }
-
-      svg {
-        color: #f34242;
-        font-size: 1.1rem;
-      }
+      &:hover { background: rgba(255, 255, 255, 0.1); }
+      svg { color: ${C.white}; font-size: 1rem; }
     }
   }
 `;
 
 const MobileBottomNav = styled.div`
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  bottom: 0; left: 0; right: 0;
   height: 4.5rem;
-  background: rgba(0, 0, 0, 0.95);
-  backdrop-filter: blur(20px);
-  border-top: 1px solid rgba(67, 191, 219, 0.2);
   display: flex;
   align-items: center;
   justify-content: space-around;
   padding: 0 0.5rem;
   z-index: 1000;
-  /* Prevent ResizeObserver issues */
+  font-family: ${FONT};
+  background: rgba(10, 10, 10, 0.96);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
   contain: layout style paint;
 
   .nav-item {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 0.5rem;
-    border-radius: 12px;
+    flex: 1;
+    max-width: 5.5rem;
+    height: 3.4rem;
+    border-radius: 10px;
     text-decoration: none;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    min-width: 4rem;
-    position: relative;
-    /* Optimize for performance */
-    will-change: transform;
-    transform: translateZ(0);
+    transition: background 0.2s ease;
 
     .icon {
+      position: relative;
       font-size: 1.2rem;
-      color: #a1a1aa;
-      transition: all 0.3s ease;
-      margin-bottom: 0.25rem;
+      color: ${C.dim};
+      margin-bottom: 0.2rem;
+      display: flex;
+      transition: color 0.2s ease;
     }
-
     .label {
-      font-size: 0.7rem;
-      color: #a1a1aa;
-      font-weight: 500;
-      transition: all 0.3s ease;
+      font-size: 0.68rem;
+      color: ${C.dim};
+      font-weight: 700;
+      transition: color 0.2s ease;
+    }
+    .dot {
+      position: absolute;
+      top: -6px;
+      right: -12px;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 999px;
+      background: ${C.red};
+      color: ${C.white};
+      font-size: 0.62rem;
+      font-weight: 800;
     }
 
-    &:hover:not(.active) {
-      background: rgba(67, 191, 219, 0.1);
-      transform: translateY(-2px) translateZ(0);
+    &:hover:not(.active) { background: rgba(255, 255, 255, 0.06); }
+    &:hover:not(.active) .icon, &:hover:not(.active) .label { color: ${C.white}; }
 
-      .icon, .label {
-        color: #ffffff;
-      }
-    }
-
-    &.active {
-      background: linear-gradient(135deg, #43BFDB 0%, #0ea5e9 100%);
-      transform: translateY(-4px) translateZ(0);
-      box-shadow: 0 8px 20px rgba(67, 191, 219, 0.4);
-
-      .icon, .label {
-        color: #ffffff;
-      }
-
-      &::before {
-        content: '';
-        position: absolute;
-        top: -2px;
-        left: 50%;
-        transform: translateX(-50%);
-        width: 20px;
-        height: 3px;
-        background: #ffffff;
-        border-radius: 2px;
-        animation: glow 2s infinite;
-      }
-    }
-
-    @media screen and (max-width: 480px) {
-      min-width: 3.5rem;
-      padding: 0.4rem;
-
-      .icon {
-        font-size: 1.1rem;
-        margin-bottom: 0.2rem;
-      }
-
-      .label {
-        font-size: 0.65rem;
-      }
-    }
-  }
-
-  @keyframes glow {
-    0%, 100% {
-      opacity: 0.8;
-      box-shadow: 0 0 5px rgba(255, 255, 255, 0.5);
-    }
-    50% {
-      opacity: 1;
-      box-shadow: 0 0 15px rgba(255, 255, 255, 0.8);
+    &.active .icon, &.active .label { color: ${C.white}; }
+    &.active .icon { color: ${C.red}; }
+    &.active::before {
+      content: '';
+      position: absolute;
+      top: -0.55rem;
+      left: 25%;
+      right: 25%;
+      height: 3px;
+      border-radius: 0 0 3px 3px;
+      background: ${C.red};
     }
   }
 `;
 
+/* ---------- Desktop ---------- */
 const Container = styled.div`
-  .scrolled {
-    background-color: black;
-  }
+  font-family: ${FONT};
+
   nav {
-    position: sticky;
-    top: 0;
-    height: 6.5rem;
-    width: 100%;
-    justify-content: space-between;
     position: fixed;
-    top: 0;
-    left: 0;
-    z-index: 2;
-    padding: 0 4rem;
+    top: 0; left: 0;
+    z-index: 20;
+    width: 100%;
+    height: 5.2rem;
+    padding: 0 4%;
+    display: flex;
     align-items: center;
-    transition: 0.3s ease-in-out;
+    justify-content: space-between;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0) 100%);
+    transition: background 0.3s ease, box-shadow 0.3s ease;
+  }
+  nav.scrolled {
+    background: ${C.bg};
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
 
-    .left {
-      gap: 2rem;
-      .brand {
-        img {
-          height: 4rem;
-        }
-      }
-      .links {
-        list-style-type: none;
-        gap: 1rem;
-        li {
-          position: relative;
-          z-index: 1;
-          
-          a {
-            color: #a1a1aa;
-            text-decoration: none;
-            padding: 0.75rem 1.5rem;
-            border-radius: 50px;
-            font-weight: 500;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-            position: relative;
-            overflow: hidden;
-            display: block;
-            z-index: 2;
-            
-            &::before {
-              content: '';
-              position: absolute;
-              top: 0;
-              left: -100%;
-              width: 100%;
-              height: 100%;
-              background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
-              transition: left 0.5s ease;
-              z-index: -1;
-            }
+  .left {
+    display: flex;
+    align-items: center;
+    gap: 2.2rem;
 
-            &:hover {
-              color: #ffffff;
-              background: rgba(67, 191, 219, 0.1);
-              transform: translateY(-2px);
-              box-shadow: 0 4px 15px rgba(67, 191, 219, 0.15);
-              z-index: 3;
-              
-              &::before {
-                left: 100%;
-              }
-            }
+    .brand img { height: 3.2rem; display: block; }
 
-            &.active {
-              color: #ffffff;
-              background: linear-gradient(135deg, #43BFDB 0%, #0ea5e9 100%);
-              box-shadow: 0 4px 15px rgba(67, 191, 219, 0.25);
-              transform: translateY(-1px);
-              z-index: 3;
-              
-              &::after {
-                content: '';
-                position: absolute;
-                top: 50%;
-                right: 12px;
-                width: 6px;
-                height: 6px;
-                background: rgba(255, 255, 255, 0.8);
-                border-radius: 50%;
-                transform: translateY(-50%);
-                animation: pulse 2s infinite;
-                z-index: 1;
-              }
-            }
-          }
+    .links {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      gap: 0.4rem;
+
+      a {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.5rem 0.9rem;
+        border-radius: 6px;
+        color: ${C.gray};
+        text-decoration: none;
+        font-size: 0.95rem;
+        font-weight: 600;
+        transition: color 0.2s ease, background 0.2s ease;
+
+        &:hover { color: ${C.white}; background: rgba(255, 255, 255, 0.08); }
+
+        &.active { color: ${C.white}; font-weight: 800; }
+        &.active::after {
+          content: '';
+          position: absolute;
+          left: 0.9rem;
+          right: 0.9rem;
+          bottom: -2px;
+          height: 3px;
+          border-radius: 2px;
+          background: ${C.red};
         }
+
+        &:focus-visible { outline: 3px solid ${C.white}; outline-offset: 2px; }
       }
-    }
-    .right {
-      gap: 1rem;
-      align-items: center;
-      
-      button {
-        background-color: transparent;
-        border: none;
-        cursor: pointer;
-        padding: 0.5rem;
-        border-radius: 8px;
-        transition: all 0.2s ease;
-        
-        &:focus {
-          outline: none;
-        }
-        
-        &:hover {
-          background: rgba(243, 66, 66, 0.1);
-          transform: scale(1.05);
-        }
-        
-        svg {
-          color: #f34242;
-          font-size: 1.2rem;
-        }
-      }
-      
-      .user-profile {
-        color: #a1a1aa;
-        font-size: 1.5rem;
-        margin-right: 0.5rem;
-        transition: all 0.2s ease;
-        cursor: pointer;
-        
-        &:hover {
-          color: #43BFDB;
-          transform: scale(1.1);
-        }
+
+      .badge {
+        min-width: 20px;
+        height: 20px;
+        padding: 0 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 999px;
+        background: ${C.red};
+        color: ${C.white};
+        font-size: 0.72rem;
+        font-weight: 800;
       }
     }
   }
 
-  @keyframes pulse {
-    0%, 100% {
-      opacity: 0.8;
-      transform: translateY(-50%) scale(1);
-    }
-    50% {
-      opacity: 1;
-      transform: translateY(-50%) scale(1.2);
+  .right {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+
+    .user-profile { display: flex; color: ${C.gray}; font-size: 1.6rem; }
+
+    button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 38px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 10px;
+      background: transparent;
+      cursor: pointer;
+      transition: background 0.2s ease, border-color 0.2s ease;
+
+      svg { color: ${C.white}; font-size: 1rem; }
+      &:hover { background: rgba(229, 9, 20, 0.2); border-color: ${C.red}; }
+      &:focus-visible { outline: 3px solid ${C.white}; outline-offset: 2px; }
     }
   }
 
   @media screen and (max-width: 768px) {
-    display: none; /* Hide desktop nav on mobile */
+    display: none;
   }
 `;

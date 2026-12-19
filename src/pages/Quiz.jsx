@@ -1,11 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getDownloadURL, listAll, ref, getMetadata } from 'firebase/storage';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp, doc, getDoc } from 'firebase/firestore';
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import styled, { keyframes } from 'styled-components';
-import { FaCheck, FaTimes, FaPlay, FaRedo, FaArrowLeft } from 'react-icons/fa';
+import { FaCheck, FaTimes, FaPlay, FaRedo, FaArrowLeft, FaCommentDots } from 'react-icons/fa';
 import UserNavbar from '../components/UserNavbar';
+import FeedbackModal from '../components/FeedbackModal';
 import { imageDb, firebaseFirestore } from '../utils/firebase-config';
 
 /* ---------- Tokens (same as the Courses page) ---------- */
@@ -338,6 +339,7 @@ const PrimaryButton = styled.button`
     box-shadow: 0 16px 36px rgba(229, 9, 20, 0.55);
   }
   &:active { transform: translateY(0); }
+  &:disabled { opacity: 0.45; cursor: not-allowed; transform: none; box-shadow: none; }
 `;
 
 const GhostButton = styled.button`
@@ -357,6 +359,44 @@ const GhostButton = styled.button`
 
   &:hover { background: rgba(255, 255, 255, 0.08); }
 `;
+
+
+const PassBadge = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+  padding: 0.35rem 1rem;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  font-weight: 800;
+  background: ${(p) => (p.$passed ? 'rgba(70, 211, 105, 0.14)' : 'rgba(229, 9, 20, 0.16)')};
+  color: ${(p) => (p.$passed ? C.green : '#ff8b92')};
+  border: 1px solid ${(p) => (p.$passed ? C.green : C.red)};
+`;
+
+const PassNote = styled.p`
+  margin: 0.6rem 0 0;
+  color: ${C.dim};
+  font-size: 0.85rem;
+`;
+
+/* ---------- Quiz settings (editable from the admin Quiz page) ---------- */
+const DEFAULT_QUIZ = { questionCount: 7, passingScore: 70, feedbackDelay: 2, excludedCourseIds: [] };
+const DEFAULT_SITE = { allowAnonymous: true, feedbackEnabled: true };
+
+const shuffle = (arr) => [...arr].sort(() => 0.5 - Math.random());
+
+// Pick the questions, and take the wrong answers from the whole pool
+const buildQuiz = (pool, count) => {
+  const picked = shuffle(pool).slice(0, count);
+  const titles = [...new Set(pool.map((p) => p.title))];
+  const choices = picked.map((image) => {
+    const wrong = shuffle(titles.filter((t) => t !== image.title)).slice(0, 3);
+    return { image, choices: shuffle([image.title, ...wrong]) };
+  });
+  return { picked, choices };
+};
 
 /* ---------- Toast ---------- */
 const Toast = styled.div`
@@ -385,6 +425,7 @@ const Toast = styled.div`
 /* ---------- Page ---------- */
 const QuizPage = () => {
   const [state, setState] = useState({
+    pool: [],
     images: [],
     currentIndex: 0,
     score: 0,
@@ -398,9 +439,14 @@ const QuizPage = () => {
     quizId: `quiz-${Date.now()}`,
     savingToFirestore: false,
   });
+  const [config, setConfig] = useState(DEFAULT_QUIZ);
+  const [site, setSite] = useState(DEFAULT_SITE);
+  const [quizLoading, setQuizLoading] = useState(true);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   const [currentUser, setCurrentUser] = useState(null);
   const [isUserLoading, setIsUserLoading] = useState(true);
+  const savedFor = useRef(null);
   const navigate = useNavigate();
 
   // Load the font once (same as Courses)
@@ -423,13 +469,21 @@ const QuizPage = () => {
     return () => unsubscribe();
   }, []);
 
-  // Fetch images and setup quiz
+  // Load admin settings + course images, then build the quiz
   useEffect(() => {
-    const fetchImages = async () => {
+    let cancelled = false;
+    const load = async () => {
       try {
-        const listRef = ref(imageDb, 'courses');
-        const res = await listAll(listRef);
-        const fileUrls = await Promise.all(
+        const [quizSnap, siteSnap] = await Promise.all([
+          getDoc(doc(firebaseFirestore, 'settings', 'quiz')).catch(() => null),
+          getDoc(doc(firebaseFirestore, 'settings', 'site')).catch(() => null),
+        ]);
+        const quizCfg = { ...DEFAULT_QUIZ, ...(quizSnap && quizSnap.exists() ? quizSnap.data() : {}) };
+        const siteCfg = { ...DEFAULT_SITE, ...(siteSnap && siteSnap.exists() ? siteSnap.data() : {}) };
+        const excluded = Array.isArray(quizCfg.excludedCourseIds) ? quizCfg.excludedCourseIds : [];
+
+        const res = await listAll(ref(imageDb, 'courses'));
+        const all = await Promise.all(
           res.items.map(async (item) => {
             const url = await getDownloadURL(item);
             const metadata = await getMetadata(item);
@@ -442,31 +496,24 @@ const QuizPage = () => {
           })
         );
 
-        const shuffled = fileUrls.sort(() => 0.5 - Math.random()).slice(0, 7);
-        const choices = generateChoices(shuffled);
+        const pool = all.filter((c) => !excluded.includes(c.id));
+        const { picked, choices } = buildQuiz(pool, Math.min(quizCfg.questionCount, pool.length));
 
-        setState((prev) => ({ ...prev, images: shuffled, answerChoices: choices }));
+        if (cancelled) return;
+        setConfig(quizCfg);
+        setSite(siteCfg);
+        setState((prev) => ({ ...prev, pool, images: picked, answerChoices: choices }));
       } catch (error) {
-        console.error('Error fetching images:', error);
-        showNotification('Failed to load quiz content', false);
+        console.error('Error fetching quiz content:', error);
+        if (!cancelled) showNotification('Failed to load quiz content', false);
+      } finally {
+        if (!cancelled) setQuizLoading(false);
       }
     };
-
-    fetchImages();
+    load();
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const generateChoices = (imageList) => {
-    const titles = imageList.map((image) => image.title);
-    return imageList.map((image) => {
-      const incorrectChoices = titles
-        .filter((title) => title !== image.title)
-        .sort(() => 0.5 - Math.random())
-        .slice(0, 3);
-      const choices = [image.title, ...incorrectChoices].sort(() => 0.5 - Math.random());
-      return { image, choices };
-    });
-  };
 
   const showNotification = (message, success = true) => {
     setState((prev) => ({ ...prev, notification: { show: true, message, success } }));
@@ -474,6 +521,9 @@ const QuizPage = () => {
       setState((prev) => ({ ...prev, notification: { ...prev.notification, show: false } }));
     }, 3000);
   };
+
+  const total = state.images.length;
+  const passed = total > 0 && (state.score / total) * 100 >= config.passingScore;
 
   const saveQuizResults = async () => {
     try {
@@ -487,9 +537,11 @@ const QuizPage = () => {
         email: currentUser ? currentUser.email : 'anonymous@example.com',
         timestamp: serverTimestamp(),
         quizId: state.quizId,
-        totalQuestions: state.images.length,
+        totalQuestions: total,
         score: state.score,
-        percentage: Math.round((state.score / state.images.length) * 100),
+        percentage: Math.round((state.score / total) * 100),
+        passingScore: config.passingScore,
+        passed,
         answers: state.answers.map((answer) => ({
           questionId: answer.questionId,
           questionTitle: answer.questionTitle,
@@ -525,6 +577,15 @@ const QuizPage = () => {
     }
   };
 
+  // Save once per attempt, after the final answer has been counted
+  useEffect(() => {
+    if (state.quizCompleted && savedFor.current !== state.quizId) {
+      savedFor.current = state.quizId;
+      saveQuizResults();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.quizCompleted, state.quizId]);
+
   const handleAnswer = (selectedChoice) => {
     const currentImage = state.images[state.currentIndex];
     const correctAnswer = currentImage.title;
@@ -552,10 +613,6 @@ const QuizPage = () => {
         const nextIndex = prev.currentIndex + 1;
         const completed = nextIndex >= prev.images.length;
 
-        if (completed) {
-          setTimeout(() => saveQuizResults(), 0);
-        }
-
         return {
           ...prev,
           score: newScore,
@@ -565,34 +622,42 @@ const QuizPage = () => {
           selectedAnswer: null,
         };
       });
-    }, 2000);
+    }, config.feedbackDelay * 1000);
   };
 
   const handleStartQuiz = () => setState((prev) => ({ ...prev, quizStarted: true }));
   const handleReturnToCourses = () => navigate('/courses');
 
+  // New random questions every retake
   const handleRetakeQuiz = () => {
-    const newQuizId = `quiz-${Date.now()}`;
-    setState((prev) => ({
-      ...prev,
-      currentIndex: 0,
-      score: 0,
-      quizCompleted: false,
-      answers: [],
-      quizId: newQuizId,
-    }));
+    setState((prev) => {
+      const { picked, choices } = buildQuiz(prev.pool, Math.min(config.questionCount, prev.pool.length));
+      return {
+        ...prev,
+        images: picked,
+        answerChoices: choices,
+        currentIndex: 0,
+        score: 0,
+        quizCompleted: false,
+        answers: [],
+        selectedAnswer: null,
+        showFeedback: false,
+        quizId: `quiz-${Date.now()}`,
+      };
+    });
   };
 
   const getResultMessage = () => {
-    const percentage = (state.score / state.images.length) * 100;
+    const percentage = (state.score / total) * 100;
     if (percentage >= 90) return 'Outstanding! You have excellent knowledge of these courses.';
     if (percentage >= 70) return 'Great job! You have a solid understanding of the material.';
     if (percentage >= 50) return "Good effort! You're on the right track with your learning.";
     return 'Keep practicing! Review the courses to improve your knowledge.';
   };
 
-  const total = state.images.length;
   const currentQuestion = state.images[state.currentIndex];
+  const needsLogin = !site.allowAnonymous && !isUserLoading && !currentUser;
+  const canStart = !quizLoading && total > 0 && !needsLogin && !isUserLoading;
 
   return (
     <PageContainer>
@@ -604,18 +669,24 @@ const QuizPage = () => {
           <CenterBox>
             <h2>Course Quiz</h2>
             <p className="message">
-              Test your knowledge of the courses you've studied. This quiz contains {total} questions about
-              the course materials.
+              {quizLoading
+                ? 'Getting your quiz ready...'
+                : total > 0
+                  ? `Test your knowledge of the courses you've studied. This quiz contains ${total} questions about the course materials.`
+                  : 'The quiz is not available right now. Please check back soon.'}
             </p>
             {isUserLoading ? (
               <p className="status info">Checking login status...</p>
             ) : currentUser ? (
               <p className="status ok">Logged in as: {currentUser.email}</p>
+            ) : needsLogin ? (
+              <p className="status warn">Please log in to take this quiz.</p>
             ) : (
               <p className="status warn">You're not logged in. Results will be saved anonymously.</p>
             )}
+            {canStart && <PassNote>Score {config.passingScore}% or more to pass.</PassNote>}
             <ButtonRow>
-              <PrimaryButton type="button" onClick={handleStartQuiz}>
+              <PrimaryButton type="button" onClick={handleStartQuiz} disabled={!canStart}>
                 <FaPlay size={14} /> Start Quiz
               </PrimaryButton>
               <GhostButton type="button" onClick={handleReturnToCourses}>
@@ -630,6 +701,10 @@ const QuizPage = () => {
             <ScoreWrap>
               <span className="score">{state.score}/{total}</span>
               <span className="score-text">Your Score</span>
+              <PassBadge $passed={passed}>
+                {passed ? <><FaCheck size={12} /> Passed</> : 'Not passed yet'}
+              </PassBadge>
+              <PassNote>Pass mark: {config.passingScore}%</PassNote>
             </ScoreWrap>
             <p className="message">{getResultMessage()}</p>
             {state.savingToFirestore && <p className="status info">Saving your results...</p>}
@@ -640,6 +715,11 @@ const QuizPage = () => {
               <GhostButton type="button" onClick={handleReturnToCourses}>
                 <FaArrowLeft size={14} /> Back to Courses
               </GhostButton>
+              {site.feedbackEnabled && (
+                <GhostButton type="button" onClick={() => setFeedbackOpen(true)}>
+                  <FaCommentDots size={14} /> Send feedback
+                </GhostButton>
+              )}
             </ButtonRow>
           </CenterBox>
         ) : (
@@ -717,6 +797,8 @@ const QuizPage = () => {
           {state.notification.message}
         </Toast>
       )}
+
+      <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} user={currentUser} page="quiz" />
     </PageContainer>
   );
 };
