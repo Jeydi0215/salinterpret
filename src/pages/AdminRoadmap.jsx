@@ -5,7 +5,7 @@ import {
 } from 'react-icons/fa';
 import AdminNavbar from '../components/AdminNavbar';
 import { supabase, listMedia } from '../utils/supabaseVideos';
-import { ROADMAP_KEY, loadRoadmapConfig } from '../utils/roadmapProgress';
+import { ROADMAP_KEY, loadRoadmapConfig, pegRanges, autoPegs, newId } from '../utils/roadmapProgress';
 
 /* ---------- Tokens (same as AdminQuiz) ---------- */
 const C = {
@@ -23,11 +23,12 @@ const C = {
 };
 const FONT = "'Figtree', 'Segoe UI', Helvetica, Arial, sans-serif";
 
-const newUnit = (n) => ({
-  id: `u${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
-  title: `Week ${n}`,
+const newSection = (n) => ({
+  id: newId('s'),
+  title: `Section ${n}`,
   description: '',
   courseIds: [],
+  pegs: [],
 });
 
 const slideUp = keyframes`
@@ -152,7 +153,50 @@ const Warn = styled.div`
   font-weight: 600;
 `;
 
-/* ---------- Unit cards ---------- */
+/* ---------- Pegs ---------- */
+const PegTools = styled.div`
+  margin-bottom: 1.2rem;
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  border: 1px solid ${C.border};
+  background: rgba(255, 255, 255, 0.03);
+
+  .split { display: flex; align-items: flex-end; gap: 0.7rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
+  .hint { margin: 0 0 0.7rem; color: ${C.gray}; font-size: 0.92rem; }
+  .small {
+    width: 90px;
+    height: 40px;
+    padding: 0 0.7rem;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: ${C.surface2};
+    color: ${C.white};
+    font-size: 1rem;
+  }
+  label span { display: block; margin-bottom: 0.25rem; font-size: 0.85rem; font-weight: 700; color: ${C.gray}; }
+  .peg { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.45rem; flex-wrap: wrap; }
+  .peg .name { flex: 1; min-width: 160px; }
+  .peg .name input {
+    width: 100%; height: 40px; padding: 0 0.8rem; border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.18); background: ${C.surface2}; color: ${C.white}; font-size: 0.97rem;
+  }
+  .peg .lbl { color: ${C.red}; font-weight: 800; width: 52px; }
+  .peg .count { color: ${C.dim}; font-size: 0.88rem; white-space: nowrap; }
+`;
+
+const PegDivider = styled.li`
+  list-style: none;
+  margin: 0.7rem 0 0.2rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 8px;
+  background: rgba(229, 9, 20, 0.14);
+  border: 1px solid rgba(229, 9, 20, 0.4);
+  color: #ffd5d8;
+  font-size: 0.88rem;
+  font-weight: 800;
+`;
+
+/* ---------- Section cards ---------- */
 const UnitCard = styled.section`
   margin-bottom: 1rem;
   border-radius: 16px;
@@ -347,7 +391,7 @@ const Toast = styled.div`
 
 /* ---------- Page ---------- */
 export default function AdminRoadmap() {
-  const [units, setUnits] = useState([]);
+  const [sections, setSections] = useState([]);
   const [savedJson, setSavedJson] = useState('[]');
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -356,6 +400,7 @@ export default function AdminRoadmap() {
   const [openId, setOpenId] = useState(null);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
+  const [perPeg, setPerPeg] = useState({}); // parts per peg typed for each section
   const [toast, setToast] = useState(null);
 
   useEffect(() => {
@@ -374,9 +419,9 @@ export default function AdminRoadmap() {
         const [cfg, media] = await Promise.all([loadRoadmapConfig(), listMedia('courses')]);
         if (cancelled) return;
         setCourses(media);
-        setUnits(cfg.units);
-        setSavedJson(JSON.stringify(cfg.units));
-        if (cfg.units.length) setOpenId(cfg.units[0].id);
+        setSections(cfg.sections);
+        setSavedJson(JSON.stringify(cfg.sections));
+        if (cfg.sections.length) setOpenId(cfg.sections[0].id);
       } catch (err) {
         console.error('Roadmap admin load failed:', err);
         if (!cancelled) setLoadWarn(`Could not load: ${err.message}`);
@@ -393,37 +438,39 @@ export default function AdminRoadmap() {
   };
 
   const byId = useMemo(() => Object.fromEntries(courses.map((c) => [c.id, c])), [courses]);
-  const categories = useMemo(
-    () => [...new Set(courses.map((c) => c.category).filter(Boolean))],
-    [courses]
-  );
-  const dirty = JSON.stringify(units) !== savedJson;
+  const categories = useMemo(() => [...new Set(courses.map((c) => c.category).filter(Boolean))], [courses]);
+  const dirty = JSON.stringify(sections) !== savedJson;
 
   const visibleCourses = useMemo(() => {
     const q = search.trim().toLowerCase();
     return courses.filter(
-      (c) =>
-        (category === 'all' || c.category === category) &&
-        (!q || (c.title || '').toLowerCase().includes(q))
+      (c) => (category === 'all' || c.category === category) && (!q || (c.title || '').toLowerCase().includes(q))
     );
   }, [courses, search, category]);
 
-  const patchUnit = (id, patch) =>
-    setUnits((prev) => prev.map((u) => (u.id === id ? { ...u, ...patch } : u)));
+  const patch = (id, change) => setSections((prev) => prev.map((x) => (x.id === id ? { ...x, ...change } : x)));
 
-  const addUnit = () => {
-    const u = newUnit(units.length + 1);
-    setUnits((prev) => [...prev, u]);
-    setOpenId(u.id);
+  // Changing the course list keeps the pegs usable: the first course creates the pegs, and the last peg absorbs any extras
+  const setCourseIds = (section, ids) => {
+    const pegs = section.pegs.length === 0 && ids.length > 0
+      ? autoPegs(ids.length, perPeg[section.id] || 10)
+      : section.pegs;
+    patch(section.id, { courseIds: ids, pegs });
   };
 
-  const removeUnit = (id) => {
-    if (!window.confirm('Delete this week? Learners keep their progress, but it will no longer show.')) return;
-    setUnits((prev) => prev.filter((u) => u.id !== id));
+  const addSection = () => {
+    const x = newSection(sections.length + 1);
+    setSections((prev) => [...prev, x]);
+    setOpenId(x.id);
   };
 
-  const moveUnit = (index, dir) =>
-    setUnits((prev) => {
+  const removeSection = (id) => {
+    if (!window.confirm('Delete this section? Learners keep their progress, but it will no longer show.')) return;
+    setSections((prev) => prev.filter((x) => x.id !== id));
+  };
+
+  const moveSection = (index, dir) =>
+    setSections((prev) => {
       const next = [...prev];
       const to = index + dir;
       if (to < 0 || to >= next.length) return prev;
@@ -431,40 +478,60 @@ export default function AdminRoadmap() {
       return next;
     });
 
-  const toggleCourse = (unit, courseId) => {
-    const has = unit.courseIds.includes(courseId);
-    patchUnit(unit.id, {
-      courseIds: has ? unit.courseIds.filter((x) => x !== courseId) : [...unit.courseIds, courseId],
-    });
+  const toggleCourse = (section, courseId) => {
+    const has = section.courseIds.includes(courseId);
+    setCourseIds(section, has ? section.courseIds.filter((x) => x !== courseId) : [...section.courseIds, courseId]);
   };
 
-  const moveCourse = (unit, index, dir) => {
-    const ids = [...unit.courseIds];
+  const moveCourse = (section, index, dir) => {
+    const ids = [...section.courseIds];
     const to = index + dir;
     if (to < 0 || to >= ids.length) return;
     [ids[index], ids[to]] = [ids[to], ids[index]];
-    patchUnit(unit.id, { courseIds: ids });
+    setCourseIds(section, ids);
   };
 
-  const addAllVisible = (unit) => {
-    const have = new Set(unit.courseIds);
-    patchUnit(unit.id, { courseIds: [...unit.courseIds, ...visibleCourses.map((c) => c.id).filter((id) => !have.has(id))] });
+  const addAllVisible = (section) => {
+    const have = new Set(section.courseIds);
+    setCourseIds(section, [...section.courseIds, ...visibleCourses.map((c) => c.id).filter((id) => !have.has(id))]);
+  };
+
+  const splitIntoPegs = (section) => {
+    const n = section.courseIds.length;
+    if (n === 0) { showToast('Add some parts first', false); return; }
+    patch(section.id, { pegs: autoPegs(n, perPeg[section.id] || 10, section.pegs) });
+  };
+
+  const patchPeg = (section, pegId, change) =>
+    patch(section.id, { pegs: section.pegs.map((p) => (p.id === pegId ? { ...p, ...change } : p)) });
+
+  const addPeg = (section) =>
+    patch(section.id, { pegs: [...section.pegs, { id: newId('p'), title: '', size: 5 }] });
+
+  const removePeg = (section, pegId) => {
+    if (section.pegs.length <= 1) return;
+    patch(section.id, { pegs: section.pegs.filter((p) => p.id !== pegId) });
   };
 
   const save = async () => {
     setSaving(true);
     try {
-      const clean = units.map((u) => ({
-        ...u,
-        title: (u.title || '').trim() || 'Untitled week',
-        description: (u.description || '').trim(),
-        courseIds: u.courseIds.filter((id) => byId[id]), // drop courses that were deleted
-      }));
+      const clean = sections.map((x) => {
+        const courseIds = x.courseIds.filter((id) => byId[id]); // drop courses that were deleted
+        return {
+          ...x,
+          title: (x.title || '').trim() || 'Untitled section',
+          description: (x.description || '').trim(),
+          courseIds,
+          pegs: (x.pegs.length === 0 && courseIds.length > 0 ? autoPegs(courseIds.length, 10) : x.pegs)
+            .map((p) => ({ ...p, title: (p.title || '').trim(), size: Math.max(1, Number(p.size) || 1) })),
+        };
+      });
       const { error } = await supabase
         .from('settings')
-        .upsert({ key: ROADMAP_KEY, value: { units: clean } }, { onConflict: 'key' });
+        .upsert({ key: ROADMAP_KEY, value: { sections: clean } }, { onConflict: 'key' });
       if (error) throw error;
-      setUnits(clean);
+      setSections(clean);
       setSavedJson(JSON.stringify(clean));
       showToast('Roadmap saved');
     } catch (err) {
@@ -487,10 +554,13 @@ export default function AdminRoadmap() {
         <Hero>
           <div>
             <h1>Roadmap</h1>
-            <p>Set up the weekly path. Each week has lessons (your courses) and ends with a quiz made from those lessons.</p>
+            <p>
+              A section is a whole course, like Alphabets. Split it into pegs (levels). Each peg is a set of
+              parts, and ends with a quiz on just those parts.
+            </p>
           </div>
           <Actions>
-            <GhostButton type="button" onClick={addUnit}><FaPlus size={13} /> Add week</GhostButton>
+            <GhostButton type="button" onClick={addSection}><FaPlus size={13} /> Add section</GhostButton>
             <PrimaryButton type="button" onClick={save} disabled={!dirty || saving}>
               <FaSave size={14} /> {saving ? 'Saving...' : 'Save changes'}
             </PrimaryButton>
@@ -504,65 +574,123 @@ export default function AdminRoadmap() {
 
         {loading ? (
           <Empty>Loading...</Empty>
-        ) : units.length === 0 ? (
-          <Empty>
-            No weeks yet. Click <strong>Add week</strong> to start with Week 1.
-          </Empty>
+        ) : sections.length === 0 ? (
+          <Empty>No sections yet. Click <strong>Add section</strong> to start with Alphabets.</Empty>
         ) : (
-          units.map((unit, index) => {
-            const open = openId === unit.id;
-            const selected = unit.courseIds.map((id) => byId[id]).filter(Boolean);
+          sections.map((section, index) => {
+            const open = openId === section.id;
+            const selected = section.courseIds.map((id) => byId[id]).filter(Boolean);
+            const ranges = pegRanges(section);
+            const pegStarts = new Map(ranges.map((r, i) => [r.start, i]));
+            const sizeSum = section.pegs.reduce((n, p) => n + (Number(p.size) || 0), 0);
             return (
-              <UnitCard key={unit.id}>
+              <UnitCard key={section.id}>
                 <UnitTop>
                   <div>
-                    <div className="week">Week {index + 1}</div>
+                    <div className="week">Section {index + 1}</div>
                     <Field>
                       <span>Title</span>
-                      <input
-                        value={unit.title}
-                        onChange={(e) => patchUnit(unit.id, { title: e.target.value })}
-                        placeholder="Alphabets"
-                      />
+                      <input value={section.title} onChange={(e) => patch(section.id, { title: e.target.value })} placeholder="Alphabets" />
                     </Field>
                     <Field>
                       <span>Short description (optional)</span>
-                      <textarea
-                        rows={2}
-                        value={unit.description}
-                        onChange={(e) => patchUnit(unit.id, { description: e.target.value })}
-                        placeholder="Learn the A to Z hand signs"
-                      />
+                      <textarea rows={2} value={section.description} onChange={(e) => patch(section.id, { description: e.target.value })} placeholder="Learn the A to Z hand signs" />
                     </Field>
                   </div>
                   <UnitTools>
-                    <IconButton type="button" aria-label="Move week up" onClick={() => moveUnit(index, -1)} disabled={index === 0}><FaArrowUp size={13} /></IconButton>
-                    <IconButton type="button" aria-label="Move week down" onClick={() => moveUnit(index, 1)} disabled={index === units.length - 1}><FaArrowDown size={13} /></IconButton>
-                    <IconButton type="button" $danger aria-label="Delete week" onClick={() => removeUnit(unit.id)}><FaTrashAlt size={13} /></IconButton>
+                    <IconButton type="button" aria-label="Move section up" onClick={() => moveSection(index, -1)} disabled={index === 0}><FaArrowUp size={13} /></IconButton>
+                    <IconButton type="button" aria-label="Move section down" onClick={() => moveSection(index, 1)} disabled={index === sections.length - 1}><FaArrowDown size={13} /></IconButton>
+                    <IconButton type="button" $danger aria-label="Delete section" onClick={() => removeSection(section.id)}><FaTrashAlt size={13} /></IconButton>
                   </UnitTools>
                 </UnitTop>
 
-                <ExpandBar type="button" onClick={() => setOpenId(open ? null : unit.id)} aria-expanded={open}>
-                  <span>{selected.length} lesson{selected.length === 1 ? '' : 's'} in this week</span>
+                <ExpandBar type="button" onClick={() => setOpenId(open ? null : section.id)} aria-expanded={open}>
+                  <span>{selected.length} part{selected.length === 1 ? '' : 's'} in {section.pegs.length} peg{section.pegs.length === 1 ? '' : 's'}</span>
                   {open ? <FaChevronUp size={13} /> : <FaChevronDown size={13} />}
                 </ExpandBar>
 
                 {open && (
                   <Picker>
-                    <h3>Lessons, in order</h3>
+                    <h3>Pegs</h3>
+                    <PegTools>
+                      <p className="hint">
+                        Easy sections can use big pegs (10 parts each). Harder sections work better with smaller pegs.
+                        Parts fill the pegs in order, and the last peg takes any extras.
+                      </p>
+                      <div className="split">
+                        <label>
+                          <span>Parts per peg</span>
+                          <input
+                            className="small"
+                            type="number"
+                            min="1"
+                            value={perPeg[section.id] || 10}
+                            onChange={(e) => setPerPeg((prev) => ({ ...prev, [section.id]: e.target.value }))}
+                          />
+                        </label>
+                        <GhostButton type="button" style={{ height: 40 }} onClick={() => splitIntoPegs(section)}>
+                          Auto-split into pegs
+                        </GhostButton>
+                        <GhostButton type="button" style={{ height: 40 }} onClick={() => addPeg(section)}>
+                          <FaPlus size={11} /> Add peg
+                        </GhostButton>
+                      </div>
+                      {section.pegs.map((p, i) => (
+                        <div className="peg" key={p.id}>
+                          <span className="lbl">Peg {i + 1}</span>
+                          <label className="name">
+                            <input
+                              value={p.title}
+                              onChange={(e) => patchPeg(section, p.id, { title: e.target.value })}
+                              placeholder="Name (optional), e.g. A to J"
+                              aria-label={`Peg ${i + 1} name`}
+                            />
+                          </label>
+                          <input
+                            className="small"
+                            type="number"
+                            min="1"
+                            value={p.size}
+                            onChange={(e) => patchPeg(section, p.id, { size: e.target.value })}
+                            aria-label={`Peg ${i + 1} parts`}
+                          />
+                          <span className="count">parts ({ranges[i] ? ranges[i].end - ranges[i].start : 0} now)</span>
+                          <IconButton type="button" $danger aria-label={`Remove peg ${i + 1}`} onClick={() => removePeg(section, p.id)} disabled={section.pegs.length <= 1}>
+                            <FaTrashAlt size={12} />
+                          </IconButton>
+                        </div>
+                      ))}
+                      {section.pegs.length > 0 && sizeSum !== selected.length && (
+                        <Warn style={{ margin: '0.6rem 0 0' }}>
+                          The pegs add up to {sizeSum} parts but you have {selected.length}.
+                          {sizeSum < selected.length ? ' The last peg takes the extras.' : ' The later pegs will be smaller or empty.'}
+                        </Warn>
+                      )}
+                    </PegTools>
+
+                    <h3>Parts, in order</h3>
                     {selected.length === 0 ? (
                       <Empty style={{ marginBottom: '1.2rem' }}>Pick courses from the list below.</Empty>
                     ) : (
                       <SelectedList>
                         {selected.map((c, i) => (
-                          <Row key={c.id}>
-                            <span className="n">{i + 1}</span>
-                            <Thumb>{mediaThumb(c)}</Thumb>
-                            <span className="title">{c.title}</span>
-                            <span className="cat">{c.category}</span>
-                            <IconButton type="button" aria-label="Move up" onClick={() => moveCourse(unit, i, -1)} disabled={i === 0}><FaArrowUp size={12} /></IconButton>
-                            <IconButton type="button" aria-label="Move down" onClick={() => moveCourse(unit, i, 1)} disabled={i === selected.length - 1}><FaArrowDown size={12} /></IconButton>
-                          </Row>
+                          <React.Fragment key={c.id}>
+                            {pegStarts.has(i) && (
+                              <PegDivider>
+                                Peg {pegStarts.get(i) + 1}
+                                {section.pegs[pegStarts.get(i)].title ? ` · ${section.pegs[pegStarts.get(i)].title}` : ''}
+                              </PegDivider>
+                            )}
+                            <Row>
+                              <span className="n">{i + 1}</span>
+                              <Thumb>{mediaThumb(c)}</Thumb>
+                              <span className="title">{c.title}</span>
+                              <span className="cat">{c.category}</span>
+                              <IconButton type="button" aria-label="Move up" onClick={() => moveCourse(section, i, -1)} disabled={i === 0}><FaArrowUp size={12} /></IconButton>
+                              <IconButton type="button" aria-label="Move down" onClick={() => moveCourse(section, i, 1)} disabled={i === selected.length - 1}><FaArrowDown size={12} /></IconButton>
+                              <IconButton type="button" $danger aria-label="Remove" onClick={() => toggleCourse(section, c.id)}><FaTrashAlt size={12} /></IconButton>
+                            </Row>
+                          </React.Fragment>
                         ))}
                       </SelectedList>
                     )}
@@ -571,12 +699,7 @@ export default function AdminRoadmap() {
                     <ToolsBar>
                       <div className="search">
                         <FaSearch size={13} />
-                        <input
-                          value={search}
-                          onChange={(e) => setSearch(e.target.value)}
-                          placeholder="Search courses"
-                          aria-label="Search courses"
-                        />
+                        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search courses" aria-label="Search courses" />
                       </div>
                       <Chip type="button" $on={category === 'all'} onClick={() => setCategory('all')}>All</Chip>
                       {categories.map((cat) => (
@@ -584,7 +707,7 @@ export default function AdminRoadmap() {
                           {cat.replace(/_/g, ' ')}
                         </Chip>
                       ))}
-                      <GhostButton type="button" style={{ height: 40 }} onClick={() => addAllVisible(unit)} disabled={visibleCourses.length === 0}>
+                      <GhostButton type="button" style={{ height: 40 }} onClick={() => addAllVisible(section)} disabled={visibleCourses.length === 0}>
                         Add all shown
                       </GhostButton>
                     </ToolsBar>
@@ -594,13 +717,13 @@ export default function AdminRoadmap() {
                         <Empty>No courses match.</Empty>
                       ) : (
                         visibleCourses.map((c) => {
-                          const on = unit.courseIds.includes(c.id);
-                          const usedElsewhere = units.some((u) => u.id !== unit.id && u.courseIds.includes(c.id));
+                          const on = section.courseIds.includes(c.id);
+                          const elsewhere = sections.some((x) => x.id !== section.id && x.courseIds.includes(c.id));
                           return (
-                            <CourseRow key={c.id} type="button" $on={on} onClick={() => toggleCourse(unit, c.id)} aria-pressed={on}>
+                            <CourseRow key={c.id} type="button" $on={on} onClick={() => toggleCourse(section, c.id)} aria-pressed={on}>
                               <Thumb>{mediaThumb(c)}</Thumb>
                               <span className="title">{c.title}</span>
-                              <span className="cat">{usedElsewhere ? 'also in another week · ' : ''}{c.category}</span>
+                              <span className="cat">{elsewhere ? 'also in another section · ' : ''}{c.category}</span>
                               <span className="tick">{on && <FaCheck size={12} />}</span>
                             </CourseRow>
                           );

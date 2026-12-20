@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { listMedia } from '../utils/supabaseVideos';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { listMedia, fetchDescription } from '../utils/supabaseVideos';
 import UserNavbar from '../components/UserNavbar';
 import styled, { keyframes } from 'styled-components';
 import background from '../assets/login.jpg';
@@ -30,8 +30,11 @@ const Main = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [mediaItems, setMediaItems] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [selectedVideoUrl, setSelectedVideoUrl] = useState(null);
-  const [selectedVideoTitle, setSelectedVideoTitle] = useState(null);
+  const [activeItem, setActiveItem] = useState(null); // the video whose preview window is open
+  const [playingItem, setPlayingItem] = useState(null); // the video playing full screen
+  const overlayRef = useRef(null);
+  const [steps, setSteps] = useState([]);
+  const [stepsLoading, setStepsLoading] = useState(false);
   const [showMoreInfo, setShowMoreInfo] = useState(false);
   const [error, setError] = useState(null);
 
@@ -74,18 +77,58 @@ const Main = () => {
     fetchMediaItems();
   }, []);
 
-  // Video player functions
-  const playVideo = (url, title) => {
-    setSelectedVideoUrl(url);
-    setSelectedVideoTitle(title);
+  // Preview window: opens first, the video only plays when Play is pressed
+  const openPreview = (item) => {
+    setActiveItem(item);
     document.body.style.overflow = 'hidden';
   };
 
-  const closeVideo = () => {
-    setSelectedVideoUrl(null);
-    setSelectedVideoTitle(null);
+  const closePreview = () => {
+    setActiveItem(null);
     document.body.style.overflow = 'auto';
   };
+
+  // Play: the preview window disappears and the video takes over the whole screen
+  const playFullscreen = (item) => {
+    setActiveItem(null);
+    setPlayingItem(item);
+    document.body.style.overflow = 'hidden';
+  };
+
+  const closePlayer = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    setPlayingItem(null);
+    document.body.style.overflow = 'auto';
+  };
+
+  // Ask the browser for real full screen too (the black overlay is the fallback, e.g. on iPhone)
+  useEffect(() => {
+    if (!playingItem || !overlayRef.current || !overlayRef.current.requestFullscreen) return undefined;
+    overlayRef.current.requestFullscreen().catch(() => {});
+    const onChange = () => {
+      // leaving native full screen (Esc, browser button) also closes the player
+      if (!document.fullscreenElement) {
+        setPlayingItem(null);
+        document.body.style.overflow = 'auto';
+      }
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, [playingItem]);
+
+  // Load the step-by-step text of the open video (one step per line)
+  useEffect(() => {
+    if (!activeItem) { setSteps([]); return undefined; }
+    let cancelled = false;
+    setStepsLoading(true);
+    fetchDescription(activeItem)
+      .then((text) => {
+        if (!cancelled) setSteps(text.split('\n').map((l) => l.trim()).filter(Boolean));
+      })
+      .catch(() => { if (!cancelled) setSteps([]); })
+      .finally(() => { if (!cancelled) setStepsLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeItem]);
 
   // Modal toggle
   const toggleMoreInfo = () => {
@@ -97,9 +140,12 @@ const Main = () => {
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
-      if (selectedVideoUrl) {
-        setSelectedVideoUrl(null);
-        setSelectedVideoTitle(null);
+      if (playingItem) {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        setPlayingItem(null);
+        document.body.style.overflow = 'auto';
+      } else if (activeItem) {
+        setActiveItem(null);
         document.body.style.overflow = 'auto';
       } else if (showMoreInfo) {
         setShowMoreInfo(false);
@@ -108,7 +154,7 @@ const Main = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedVideoUrl, showMoreInfo]);
+  }, [playingItem, activeItem, showMoreInfo]);
 
   // Search functions
   const handleSearchChange = (e) => setSearchQuery(e.target.value);
@@ -212,8 +258,8 @@ const Main = () => {
               <VideoCard
                 key={item.id || index}
                 type="button"
-                onClick={() => playVideo(item.url, item.title)}
-                aria-label={`Play ${item.title}`}
+                onClick={() => openPreview(item)}
+                aria-label={`Open ${item.title}`}
               >
                 <VideoThumbnail>
                   {item.thumbnailUrl ? (
@@ -235,17 +281,81 @@ const Main = () => {
         )}
       </ContentSection>
 
-      {/* Video player modal */}
-      {selectedVideoUrl && (
-        <Modal onClick={closeVideo}>
-          <ModalContent $wide onClick={(e) => e.stopPropagation()}>
-            <ModalHeader>
-              <h3>{selectedVideoTitle}</h3>
-              <CloseButton onClick={closeVideo} aria-label="Close"><FaTimes /></CloseButton>
-            </ModalHeader>
-            <VideoPlayer src={selectedVideoUrl} controls autoPlay />
-          </ModalContent>
+      {/* Preview window (Netflix style): thumbnail, Play button, signing steps and details */}
+      {activeItem && (
+        <Modal onClick={closePreview}>
+          <PreviewContent
+            role="dialog"
+            aria-modal="true"
+            aria-label={activeItem.title}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <PreviewClose type="button" onClick={closePreview} aria-label="Close"><FaTimes /></PreviewClose>
+
+            <PreviewHero>
+              {activeItem.type && activeItem.type.startsWith('image/') ? (
+                <img src={activeItem.url} alt="" />
+              ) : activeItem.thumbnailUrl ? (
+                <img src={activeItem.thumbnailUrl} alt="" />
+              ) : (
+                <video src={`${activeItem.url}#t=0.5`} muted preload="metadata" />
+              )}
+              <PreviewShade>
+                <h2>{activeItem.title}</h2>
+                {!(activeItem.type && activeItem.type.startsWith('image/')) && (
+                  <WatchButton type="button" onClick={() => playFullscreen(activeItem)}>
+                    <FaPlay size={15} /> Play
+                  </WatchButton>
+                )}
+              </PreviewShade>
+            </PreviewHero>
+
+            <PreviewBody>
+              <section aria-labelledby="how-to-sign">
+                <h3 id="how-to-sign">How to sign it</h3>
+                {stepsLoading ? (
+                  <p className="muted">Loading steps...</p>
+                ) : steps.length > 0 ? (
+                  <ol>
+                    {steps.map((step, i) => <li key={i}>{step}</li>)}
+                  </ol>
+                ) : (
+                  <p className="muted">No steps have been added for this sign yet. Press Play to watch it.</p>
+                )}
+              </section>
+
+              <aside aria-label="Details">
+                <dl>
+                  <dt>Category</dt>
+                  <dd>{activeItem.category ? activeItem.category.replace(/_/g, ' ') : 'Main videos'}</dd>
+
+                  {activeItem.tags && activeItem.tags.length > 0 && (
+                    <>
+                      <dt>Tags</dt>
+                      <dd className="tags">
+                        {activeItem.tags.map((t) => <span key={t}>{t}</span>)}
+                      </dd>
+                    </>
+                  )}
+
+                  <dt>Added</dt>
+                  <dd>{formatDate(activeItem.timestamp)}</dd>
+                </dl>
+              </aside>
+            </PreviewBody>
+          </PreviewContent>
         </Modal>
+      )}
+
+      {/* Full screen player */}
+      {playingItem && (
+        <FullscreenPlayer ref={overlayRef} role="dialog" aria-modal="true" aria-label={playingItem.title}>
+          <FullscreenBar>
+            <span>{playingItem.title}</span>
+            <PreviewClose type="button" onClick={closePlayer} aria-label="Close video"><FaTimes /></PreviewClose>
+          </FullscreenBar>
+          <FullscreenVideo src={playingItem.url} controls autoPlay playsInline />
+        </FullscreenPlayer>
       )}
 
       {/* Info modal */}
@@ -732,13 +842,6 @@ const ModalBody = styled.div`
   p:not(:last-child) { margin-bottom: 1rem; }
 `;
 
-const VideoPlayer = styled.video`
-  display: block;
-  width: 100%;
-  max-height: 78vh;
-  background: #000;
-`;
-
 const CloseButton = styled.button`
   flex-shrink: 0;
   width: 34px;
@@ -755,6 +858,171 @@ const CloseButton = styled.button`
   transition: background 0.2s ease;
 
   &:hover { background: ${C.red}; }
+`;
+
+/* ---------- Preview window ---------- */
+const PreviewContent = styled.div`
+  position: relative;
+  width: 100%;
+  max-width: 880px;
+  max-height: 92vh;
+  overflow-y: auto;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #141414, #0b0b0b);
+  border: 1px solid ${C.border};
+  box-shadow: 0 40px 100px rgba(0, 0, 0, 0.7), 0 0 80px rgba(229, 9, 20, 0.14);
+  animation: ${popIn} 0.25s ease-out;
+`;
+
+const PreviewClose = styled.button`
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(20, 20, 20, 0.85);
+  color: ${C.white};
+  font-size: 1rem;
+  cursor: pointer;
+  transition: background 0.2s ease;
+
+  &:hover { background: ${C.red}; }
+  &:focus-visible { outline: 3px solid ${C.white}; outline-offset: 2px; }
+`;
+
+const PreviewHero = styled.div`
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 16px 16px 0 0;
+  overflow: hidden;
+
+  img, video { width: 100%; height: 100%; object-fit: cover; display: block; }
+`;
+
+const FullscreenPlayer = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  animation: ${fadeIn} 0.2s ease-out;
+`;
+
+const FullscreenVideo = styled.video`
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+`;
+
+const FullscreenBar = styled.div`
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem 1.1rem 2.6rem;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.75), transparent);
+  pointer-events: none;
+
+  span {
+    font-family: ${FONT};
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: ${C.white};
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  button { position: static; flex-shrink: 0; pointer-events: auto; }
+`;
+const PreviewShade = styled.div`
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 4rem 1.6rem 1.4rem;
+  background: linear-gradient(0deg, #141414 8%, rgba(20, 20, 20, 0.7) 50%, transparent);
+
+  h2 {
+    margin: 0 0 0.9rem;
+    font-size: clamp(1.6rem, 4.5vw, 2.6rem);
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+    color: ${C.white};
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+    word-break: break-word;
+  }
+
+  @media (max-width: 520px) { padding: 3rem 1rem 1rem; }
+`;
+
+const WatchButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  height: 46px;
+  padding: 0 1.7rem;
+  border: 0;
+  border-radius: 8px;
+  background: ${C.white};
+  color: #000;
+  font-family: ${FONT};
+  font-size: 1.05rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+
+  &:hover { background: rgba(255, 255, 255, 0.82); transform: translateY(-1px); }
+  &:focus-visible { outline: 3px solid ${C.red}; outline-offset: 3px; }
+`;
+
+const PreviewBody = styled.div`
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 1.8rem;
+  padding: 1.2rem 1.6rem 1.8rem;
+  color: #d2d2d2;
+  font-family: ${FONT};
+
+  h3 { margin: 0 0 0.8rem; font-size: 1.15rem; font-weight: 800; color: ${C.white}; }
+  .muted { margin: 0; color: ${C.dim}; }
+
+  ol { margin: 0; padding-left: 1.4rem; font-size: 1.05rem; line-height: 1.55; }
+  li { margin: 0.5rem 0; padding-left: 0.3rem; }
+  li::marker { color: ${C.red}; font-weight: 800; }
+
+  dl { margin: 0; font-size: 0.95rem; }
+  dt { margin-top: 0.9rem; color: ${C.dim}; font-weight: 700; }
+  dt:first-child { margin-top: 0; }
+  dd { margin: 0.2rem 0 0; color: ${C.white}; font-weight: 600; text-transform: capitalize; }
+  dd.tags { display: flex; flex-wrap: wrap; gap: 0.4rem; text-transform: none; }
+  dd.tags span {
+    padding: 0.2rem 0.65rem;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    font-size: 0.85rem;
+  }
+
+  @media (max-width: 680px) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.4rem;
+    padding: 1rem 1.1rem 1.5rem;
+  }
 `;
 
 /* ---------- Footer ---------- */

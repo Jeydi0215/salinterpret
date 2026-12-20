@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase, listMedia } from '../utils/supabaseVideos';
+import { getLearnerId, markDone, loadRoadmapConfig, findPeg } from '../utils/roadmapProgress';
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import styled, { keyframes } from 'styled-components';
 import { FaCheck, FaTimes, FaPlay, FaRedo, FaArrowLeft, FaCommentDots } from 'react-icons/fa';
@@ -386,9 +387,9 @@ const DEFAULT_SITE = { allowAnonymous: true, feedbackEnabled: true };
 const shuffle = (arr) => [...arr].sort(() => 0.5 - Math.random());
 
 // Pick the questions, and take the wrong answers from the whole pool
-const buildQuiz = (pool, count) => {
+const buildQuiz = (pool, count, distractorPool = pool) => {
   const picked = shuffle(pool).slice(0, count);
-  const titles = [...new Set(pool.map((p) => p.title))];
+  const titles = [...new Set(distractorPool.map((p) => p.title))];
   const choices = picked.map((image) => {
     const wrong = shuffle(titles.filter((t) => t !== image.title)).slice(0, 3);
     return { image, choices: shuffle([image.title, ...wrong]) };
@@ -447,6 +448,9 @@ const QuizPage = () => {
   const [isUserLoading, setIsUserLoading] = useState(true);
   const savedFor = useRef(null);
   const navigate = useNavigate();
+  // /quiz?unit=<peg id> -> a roadmap peg quiz (questions only from that peg's parts)
+  const [unitId] = useState(() => new URLSearchParams(window.location.search).get('unit'));
+  const distractors = useRef([]);
 
   // Load the font once (same as Courses)
   useEffect(() => {
@@ -495,9 +499,19 @@ const QuizPage = () => {
           };
         });
 
-        const pool = all.filter((c) => !excluded.includes(c.id));
+        let pool = all.filter((c) => !excluded.includes(c.id));
+        distractors.current = pool;
+        if (unitId) {
+          // Peg quiz: ask only about this peg's parts, but take wrong answers from every course
+          const found = findPeg(await loadRoadmapConfig(), unitId);
+          if (!found) throw new Error('This roadmap peg no longer exists.');
+          const ids = new Set(found.courseIds);
+          pool = all.filter((c) => ids.has(c.id));
+          distractors.current = all;
+          if (pool.length === 0) throw new Error('This peg has no lessons yet.');
+        }
         if (!cancelled) setLoadInfo({ found: all.length, excluded: all.length - pool.length, needed: 4 });
-        const { picked, choices } = buildQuiz(pool, Math.min(quizCfg.questionCount, pool.length));
+        const { picked, choices } = buildQuiz(pool, Math.min(quizCfg.questionCount, pool.length), distractors.current);
 
         if (cancelled) return;
         setConfig(quizCfg);
@@ -559,6 +573,13 @@ const QuizPage = () => {
       } else {
         showNotification('Quiz results saved successfully!', true);
       }
+      if (unitId && passed) {
+        try {
+          await markDone(getLearnerId(currentUser), unitId, 'quiz', 'unit');
+        } catch (progressError) {
+          console.error('Could not save roadmap progress:', progressError);
+        }
+      }
     } catch (error) {
       console.error('Error preparing quiz results:', error);
       showNotification('Failed to save quiz results', false);
@@ -616,12 +637,12 @@ const QuizPage = () => {
   };
 
   const handleStartQuiz = () => setState((prev) => ({ ...prev, quizStarted: true }));
-  const handleReturnToCourses = () => navigate('/courses');
+  const handleReturnToCourses = () => navigate(unitId ? '/courses?view=roadmap' : '/courses');
 
   // New random questions every retake
   const handleRetakeQuiz = () => {
     setState((prev) => {
-      const { picked, choices } = buildQuiz(prev.pool, Math.min(config.questionCount, prev.pool.length));
+      const { picked, choices } = buildQuiz(prev.pool, Math.min(config.questionCount, prev.pool.length), distractors.current);
       return {
         ...prev,
         images: picked,
@@ -687,7 +708,7 @@ const QuizPage = () => {
                 <FaPlay size={14} /> Start Quiz
               </PrimaryButton>
               <GhostButton type="button" onClick={handleReturnToCourses}>
-                <FaArrowLeft size={14} /> Back to Courses
+                <FaArrowLeft size={14} /> {unitId ? 'Back to Roadmap' : 'Back to Courses'}
               </GhostButton>
             </ButtonRow>
           </CenterBox>
@@ -710,7 +731,7 @@ const QuizPage = () => {
                 <FaRedo size={14} /> Retake Quiz
               </PrimaryButton>
               <GhostButton type="button" onClick={handleReturnToCourses}>
-                <FaArrowLeft size={14} /> Back to Courses
+                <FaArrowLeft size={14} /> {unitId ? 'Back to Roadmap' : 'Back to Courses'}
               </GhostButton>
               {site.feedbackEnabled && (
                 <GhostButton type="button" onClick={() => setFeedbackOpen(true)}>
